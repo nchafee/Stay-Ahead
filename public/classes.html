@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Stay Ahead: a semester planner and accountability tracker for college students.">
   <meta name="theme-color" content="#14213d">
-  <title>My Classes · Stay Ahead</title>
+  <title>Classes · Stay Ahead</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-page="classes">
@@ -17,13 +17,9 @@
       <a class="brand" href="index.html">Stay Ahead</a>
       <nav class="site-nav" aria-label="Main">
         <ul>
-          <li><a href="index.html">Home</a></li>
-          <li><a href="classes.html" aria-current="page">My Classes</a></li>
-          <li><a href="deadlines.html">Deadlines</a></li>
-          <li><a href="grades.html">Grade Goals</a></li>
-          <li><a href="absences.html">Absences</a></li>
+          <li><a href="index.html">Today</a></li>
           <li><a href="calendar.html">Calendar</a></li>
-          <li><a href="apps.html">Connect apps</a></li>
+          <li><a href="classes.html" aria-current="page">Classes</a></li>
         </ul>
       </nav>
     </div>
@@ -32,13 +28,12 @@
   <main id="main">
     <section class="solution" aria-labelledby="page-title">
       <div class="wrap">
-        <h1 class="page-title" id="page-title">My Classes</h1>
-        <p class="page-intro">Add your classes, upload a syllabus, and back up your data.</p>
+        <h1 class="page-title" id="page-title">Classes</h1>
 
         <div id="app" class="app">
           <div id="storage-warning" class="banner banner-warn" hidden>
             Your browser is blocking saved data, so anything you enter will be lost when you close this page.
-            Use <strong>Export backup</strong> on the My Classes page to keep a copy.
+            Use <strong>Export backup</strong> on the Classes page to keep a copy.
           </div>
 
           <!-- Class setup (rendered by app.js) -->
@@ -56,10 +51,9 @@
             <div class="panel" id="panel-classes"></div>
 
             <div class="toolbar">
-              <h3 class="toolbar-title">Your data</h3>
+              <h3 class="toolbar-title">Backup</h3>
               <p class="muted small">Everything is saved only in this browser on this device. Nothing is shared.</p>
               <div class="toolbar-buttons">
-                <button type="button" class="btn" data-action="edit-classes">Edit classes</button>
                 <button type="button" class="btn" data-action="export-backup">Export backup</button>
                 <button type="button" class="btn" data-action="import-backup">Import backup</button>
                 <button type="button" class="btn btn-danger-outline" data-action="new-semester">New semester</button>

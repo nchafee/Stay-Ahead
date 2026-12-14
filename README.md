@@ -4,13 +4,12 @@ A semester planner and accountability tracker for college students: deadlines, g
 
 ## How it's built
 
-- `public/`: the website, in plain HTML, CSS and JavaScript. There are no frameworks and no build step. Each section has its own page, all sharing one menu, one footer, `style.css` and `app.js`:
-  - `index.html`: home (the problem statement, a summary of what's coming up, and links to each page)
-  - `classes.html`: My Classes (class setup, syllabus upload, backup and new semester)
-  - `deadlines.html`, `grades.html`, `absences.html`, `calendar.html`
-  - `apps.html`: Connect apps (paste a calendar link from Canvas, Google Calendar, BAND or a work-schedule app)
+- `public/`: the website, in plain HTML, CSS and JavaScript. There are no frameworks and no build step. Three pages share one menu (a bottom tab bar on phones), one footer, `style.css` and `app.js`:
+  - `index.html`: **Today** (the problem statement, then what's due soon, warnings, today's schedule and a quick "+ Add"). A first-time visitor is asked one thing: paste a Canvas link, upload a syllabus, or skip.
+  - `calendar.html`: **Calendar** (deadlines and linked-calendar events by month; download as .ics)
+  - `classes.html`: **Classes** (one card per class with grade, goal and absences; class setup and syllabus upload; linked calendars; backup)
   
-  The `data-page` attribute on each page's `<body>` tells `app.js` which section to show. Every page reads the same saved data, so changes on one page show up on the others.
+  `deadlines.html`, `grades.html`, `absences.html` and `apps.html` only redirect, so old links keep working. The `data-page` attribute on each page's `<body>` tells `app.js` which section to show.
 - `src/worker.js`: a small Cloudflare Worker. It serves the website and adds two endpoints:
   - `POST /api/syllabus` reads an uploaded syllabus with Cloudflare Workers AI and sends back the class name, grade weights, absence policy and due dates.
   - `POST /api/calendar` fetches a calendar link (an iCal/.ics feed) and sends back its events. Browsers can't read other sites' feeds directly, so the Worker does it. The feed is read with `src/ical.js` (time zones and repeating events included). Canvas assignments become deadlines; everything else shows on the calendar. Connected links are saved in the visitor's browser and refreshed when the site is opened, at most every 2 hours.

@@ -8,52 +8,13 @@
   // Which page this is: home, classes, deadlines, grades, absences, calendar or apps.
   var PAGE = document.body.getAttribute('data-page') || 'home';
 
-  // Apps that can share a calendar link (.ics), with how to find it. Used on the Connect apps page.
+  // Kinds of calendar link, guessed from the address. Used for labels only.
   var APPS = {
-    canvas: {
-      label: 'Canvas', mode: 'deadlines', placeholder: 'https://yourschool.instructure.com/feeds/calendars/user_….ics',
-      steps: [
-        'On a computer, sign in to Canvas and open <strong>Calendar</strong> from the menu on the left.',
-        'At the bottom right, choose <strong>Calendar Feed</strong>.',
-        'Copy the link it shows and paste it below.'
-      ],
-      note: 'Canvas assignments become deadlines here. Class events from Canvas go on your calendar.'
-    },
-    google: {
-      label: 'Google Calendar', mode: 'schedule', placeholder: 'https://calendar.google.com/calendar/ical/…/private-…/basic.ics',
-      steps: [
-        'On a computer, open calendar.google.com and click the gear, then <strong>Settings</strong>.',
-        'On the left, under <strong>Settings for my calendars</strong>, click the calendar you want.',
-        'Scroll to <strong>Integrate calendar</strong> and copy <strong>Secret address in iCal format</strong>. Paste it below.'
-      ],
-      note: 'Some school Google accounts hide the secret address. If you can’t find it, try a personal Google account’s calendar.'
-    },
-    band: {
-      label: 'BAND', mode: 'schedule', placeholder: 'https://… (BAND calendar export link)',
-      steps: [
-        'In BAND, open the band and go to its <strong>Calendar</strong> tab.',
-        'Choose <strong>Manage Events</strong>, then <strong>Export Band Calendars</strong>.',
-        'Pick the calendar, copy its link and paste it below. Each band has its own link.'
-      ],
-      note: 'Don’t use BAND’s “Subscribe via URL”. That brings other calendars into BAND, not out of it.'
-    },
-    work: {
-      label: 'Work schedule app', mode: 'schedule', placeholder: 'https:// or webcal:// link from your work app',
-      steps: [
-        'Many shift apps (When I Work, 7shifts, Deputy, Sling and others) have a <strong>Calendar sync</strong> or <strong>Subscribe to calendar</strong> option, usually in your profile or settings.',
-        'Choose the option for Google, Outlook or “other” calendars. It gives you a link (often starting with webcal://).',
-        'Copy that link and paste it below.'
-      ],
-      note: 'If your app only offers “Add to Google Calendar”, add your shifts to Google first, then connect Google Calendar here.'
-    },
-    other: {
-      label: 'Other calendar link', mode: 'schedule', placeholder: 'https://….ics or webcal://…',
-      steps: [
-        'Look in the app’s settings for a link labeled <strong>iCal</strong>, <strong>.ics</strong>, <strong>calendar feed</strong>, <strong>subscribe</strong> or <strong>export</strong>.',
-        'Copy it and paste it below.'
-      ],
-      note: 'Apple Calendar (iCloud) public calendars, Outlook “publish calendar” links and sports or club schedules usually work.'
-    }
+    canvas: { label: 'Canvas' },
+    google: { label: 'Google Calendar' },
+    band: { label: 'BAND' },
+    work: { label: 'Work schedule' },
+    other: { label: 'Calendar link' }
   };
 
   // ---------------------------------------------------------------- helpers
@@ -135,7 +96,7 @@
   // ---------------------------------------------------------------- storage
 
   function blankState() {
-    return { version: 1, semester: '', classes: [], items: [], links: [], setupComplete: false };
+    return { version: 1, semester: '', classes: [], items: [], links: [], setupComplete: false, started: false };
   }
 
   // Cleans up any data (from storage or an imported file) into a safe shape.
@@ -144,6 +105,7 @@
     var s = blankState();
     s.semester = str(raw.semester);
     s.setupComplete = !!raw.setupComplete;
+    s.started = !!raw.started; // set once the student skips the first-visit question
 
     var seen = {};
     s.classes = (Array.isArray(raw.classes) ? raw.classes : [])
@@ -479,7 +441,7 @@
       .filter(function (c) { return c.name || c.weight !== null; });
 
     if (!name) return 'Give the class a name.';
-    // No categories is allowed: the grade weights can be added later (Grade Goals asks for them).
+    // No categories is allowed: the grade weights can be added later (the class card asks for them).
     for (var i = 0; i < cats.length; i++) {
       if (!cats[i].name) return 'Every category needs a name.';
       if (cats[i].weight === null || cats[i].weight < 0) return 'Give "' + cats[i].name + '" a weight of 0 or more.';
@@ -723,7 +685,7 @@
     if (!f.found) return '';
     var cats = f.categories.map(function (c) { return String(c.name).trim(); }).filter(Boolean);
     if (!f.found.length) {
-      return '<div class="found"><h5>Due dates from the syllabus</h5><p class="muted small">No dated assignments were found. You can add them later on the Deadlines page.</p></div>';
+      return '<div class="found"><h5>Due dates from the syllabus</h5><p class="muted small">No dated assignments were found. You can add them later with + Add on Today.</p></div>';
     }
     var kept = f.found.filter(function (x) { return x.keep; }).length;
     var html = '<div class="found"><div class="found-head"><h5>Due dates from the syllabus</h5>' +
@@ -933,119 +895,144 @@
 
   var currentTab = PAGE;
 
+  // Three pages: Today (index.html), Calendar and Classes.
   function renderPanel(name) {
     if (name === 'home') renderHome();
     if (name === 'classes') renderClasses();
-    if (name === 'deadlines') renderAssignments();
-    if (name === 'grades') renderGrades();
-    if (name === 'absences') renderAbsences();
     if (name === 'calendar') renderCalendar();
-    if (name === 'apps') renderApps();
   }
 
-  // Home page for a brand-new visitor: two ways to get started.
-  function welcomeHtml() {
-    return '<div class="welcome"><h3>Welcome! Pick how you want to start.</h3>' +
-      '<ul class="start-options">' +
-      '<li><a class="page-card" href="apps.html"><span class="page-card-title">Connect Canvas →</span>' +
-      '<span class="page-card-text">The fastest start. Paste your Canvas calendar link and Stay Ahead brings in your assignments and makes your classes for you.</span></a></li>' +
-      '<li><a class="page-card" href="classes.html"><span class="page-card-title">Upload your syllabi →</span>' +
-      '<span class="page-card-text">Add each class and upload its syllabus. Stay Ahead pulls out the grade weights, absence policy and due dates.</span></a></li>' +
-      '<li><a class="page-card" href="deadlines.html"><span class="page-card-title">Just add deadlines →</span>' +
-      '<span class="page-card-text">Skip setup and start a to-do list. You can add classes any time.</span></a></li>' +
-      '</ul><p class="small muted">You can also connect Google Calendar, BAND or your work schedule on <a href="apps.html">Connect apps</a>.</p></div>';
+
+  // ---------------------------------------------------------------- today (home page)
+
+  var adding = false;        // the "+ Add" form is open
+  var showLater = false;     // show deadlines more than two weeks away
+  var showCompleted = false;
+  var lastQuickClass = null;
+  var SOON_DAYS = 14;
+
+  function isBrandNew() {
+    return !state.started && !state.classes.length && !state.items.length && !state.links.length;
   }
 
-  // ---------------------------------------------------------------- home
+  // First visit: one question. Paste a Canvas link, upload a syllabus, or skip.
+  function startHtml() {
+    return '<div class="start"><h3>Let’s get your semester in.</h3>' +
+      '<p>Paste your Canvas calendar link. Your classes and assignments come in by themselves.</p>' +
+      '<form id="start-form" class="link-row" novalidate>' +
+      '<label for="start-link">Canvas link</label>' +
+      '<input type="url" id="start-link" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://yourschool.instructure.com/feeds/…">' +
+      '<button type="submit" class="btn btn-red" id="start-submit">Connect Canvas</button>' +
+      '<p class="error" id="start-error" role="alert" hidden></p></form>' +
+      '<details class="help"><summary>Where do I find this link?</summary>' +
+      '<p class="small">On a computer, open Canvas, then <strong>Calendar</strong>, then <strong>Calendar Feed</strong> at the bottom right. Copy the link it shows.</p></details>' +
+      '<p class="or"><span>or</span></p>' +
+      '<a class="btn btn-outline" href="classes.html#add">Upload a syllabus instead</a>' +
+      '<button type="button" class="btn-link skip" data-action="skip-start">Skip for now</button></div>';
+  }
 
   function renderHome() {
     var panel = $('#panel-home');
+    if (isBrandNew()) { panel.innerHTML = startHtml(); return; }
     var now = new Date();
+    var html = '<div class="today-head"><h3>Today</h3>' +
+      '<button type="button" class="btn btn-red" data-action="toggle-add" aria-expanded="' + adding + '">' + (adding ? 'Close' : '+ Add') + '</button></div>';
+    if (adding) html += quickAddHtml();
+
+    // Heads-up messages: overdue work and absence limits.
     var open = state.items.filter(function (it) { return !it.done; });
     var overdue = open.filter(function (it) { return parseDue(it.due) < now; }).length;
-    var weekEnd = new Date(now.getTime() + 7 * 24 * 3600 * 1000);
-    var thisWeek = open.filter(function (it) { var d = parseDue(it.due); return d >= now && d <= weekEnd; }).length;
-    var absenceAlerts = state.classes.filter(function (c) { var l = absenceStatus(c).level; return l === 'one' || l === 'zero' || l === 'over'; }).length;
-    var upcoming = sortedItems(open).slice(0, 5);
+    var notes = [];
+    if (overdue) notes.push('<div class="callout callout-bad"><p>' + plural(overdue, 'thing') + ' overdue.</p></div>');
+    state.classes.forEach(function (c) {
+      var st = absenceStatus(c);
+      if (st.level === 'one') notes.push('<div class="callout callout-warn"><p>Heads up: 1 absence left in ' + esc(c.name) + '.</p></div>');
+      if (st.level === 'zero') notes.push('<div class="callout callout-bad"><p>No absences left in ' + esc(c.name) + '.</p></div>');
+      if (st.level === 'over') notes.push('<div class="callout callout-bad"><p>Past the absence limit in ' + esc(c.name) + '.</p></div>');
+    });
+    html += notes.join('');
 
-    if (!state.classes.length && !state.items.length && !state.links.length) {
-      panel.innerHTML = welcomeHtml();
-      return;
+    var cutoff = new Date(now.getTime() + SOON_DAYS * 86400000);
+    var soon = sortedItems(open.filter(function (it) { return parseDue(it.due) <= cutoff; }));
+    var later = sortedItems(open.filter(function (it) { return parseDue(it.due) > cutoff; }));
+    var done = sortedItems(state.items.filter(function (it) { return it.done; }));
+
+    html += '<h4 class="section-label">Due soon</h4>';
+    html += soon.length ? '<ul class="items">' + soon.map(function (it) { return itemHtml(it, now); }).join('') + '</ul>'
+      : '<div class="empty">Nothing due in the next two weeks.' + (state.items.length ? '' : ' Tap <strong>+ Add</strong> to add something.') + '</div>';
+    if (later.length) {
+      html += showLater
+        ? '<h4 class="section-label">Later</h4><ul class="items">' + later.map(function (it) { return itemHtml(it, now); }).join('') + '</ul>'
+        : '<button type="button" class="btn-link" data-action="show-later">Show later (' + later.length + ')</button>';
     }
-    var html = '<div class="stats home-stats">' +
-      '<div class="stat' + (overdue ? ' alert' : '') + '"><span class="num">' + overdue + '</span><span class="lbl">Overdue</span></div>' +
-      '<div class="stat"><span class="num">' + thisWeek + '</span><span class="lbl">Due this week</span></div>' +
-      '<div class="stat' + (absenceAlerts ? ' alert' : '') + '"><span class="num">' + absenceAlerts + '</span><span class="lbl">Absence warnings</span></div></div>';
+    if (done.length) {
+      html += showCompleted
+        ? '<h4 class="section-label">Done</h4><ul class="items">' + done.map(function (it) { return itemHtml(it, now); }).join('') + '</ul>'
+        : ' <button type="button" class="btn-link" data-action="show-done">Show done (' + done.length + ')</button>';
+    }
 
     if (state.links.length) {
       var todayEvents = eventsOn(todayKey());
-      html += '<div class="list-head"><h3>Today’s schedule</h3><a class="btn-link" href="calendar.html">Open calendar</a></div>' +
-        (todayEvents.length ? eventListHtml(todayEvents) : '<div class="empty">Nothing on your connected calendars today.</div>');
-    }
-
-    html += '<div class="list-head"><h3>Coming up next</h3><a class="btn-link" href="deadlines.html">See all deadlines</a></div>';
-    html += upcoming.length
-      ? '<ul class="items">' + upcoming.map(function (it) { return itemHtml(it, now); }).join('') + '</ul>'
-      : '<div class="empty">Nothing to do right now. Add deadlines on the <a href="deadlines.html">Deadlines</a> page.</div>';
-
-    html += '<h3 class="home-links-title">Go to</h3><ul class="page-cards">' +
-      pageCard('classes.html', 'My Classes', plural(state.classes.length, 'class') + '. Edit classes, upload a syllabus, back up your data.') +
-      pageCard('deadlines.html', 'Deadlines', plural(open.length, 'thing') + ' to do. Add new deadlines and enter scores.') +
-      pageCard('grades.html', 'Grade Goals', 'See your current grade and what you need to hit your goal.') +
-      pageCard('absences.html', 'Absences', 'Log missed classes and see how many you have left.') +
-      pageCard('calendar.html', 'Calendar', 'See deadlines by month and add reminders to your phone.') +
-      pageCard('apps.html', 'Connect apps', state.links.length
-        ? plural(state.links.length, 'app') + ' connected. Bring in Canvas, Google Calendar, BAND or work shifts.'
-        : 'Bring in Canvas, Google Calendar, BAND or work shifts.') +
-      '</ul>';
-    panel.innerHTML = html;
-  }
-
-  function pageCard(href, title, text) {
-    return '<li><a class="page-card" href="' + href + '"><span class="page-card-title">' + esc(title) + ' →</span>' +
-      '<span class="page-card-text">' + esc(text) + '</span></a></li>';
-  }
-
-  // ---------------------------------------------------------------- my classes
-
-  function renderClasses() {
-    var panel = $('#panel-classes');
-    var html = '<h3>Your classes</h3>';
-    if (!state.classes.length) {
-      html += '<div class="empty">No classes yet. Choose “Edit classes” below to add one.</div>';
-    } else {
-      html += '<ul class="my-classes">' + state.classes.map(function (c) {
-        var cats = c.categories.map(function (x) { return x.name + ' ' + fmtPct(x.weight); }).join(' · ');
-        var count = state.items.filter(function (it) { return it.classId === c.id; }).length;
-        return '<li class="card"><h4>' + esc(c.name) + '</h4>' +
-          '<p class="small">' + esc(cats || 'No grade categories') + '</p>' +
-          '<p class="muted small">' + plural(count, 'deadline') +
-          ' · Absences allowed: ' + (c.absencesAllowed === null ? 'no limit set' : c.absencesAllowed) +
-          (c.goal === null ? '' : ' · Goal: ' + esc(fmtPct(c.goal))) + '</p></li>';
-      }).join('') + '</ul>';
-      html += '<p class="next-step">Next: add what’s due on the <a href="deadlines.html">Deadlines</a> page.</p>';
+      html += '<h4 class="section-label">Schedule</h4>' +
+        (todayEvents.length ? eventListHtml(todayEvents) : '<div class="empty">Nothing on your linked calendars today.</div>');
     }
     panel.innerHTML = html;
   }
 
-  // ---------------------------------------------------------------- assignments
-
-  var showCompleted = false;
-  var lastQuickClass = null;
-
-  function categoryOptions(classId, selected) {
-    var c = classId && classId !== PERSONAL ? findClass(classId) : null;
-    var names = c ? c.categories.map(function (x) { return x.name; }) : ['Personal'];
-    return names.map(function (n) {
-      return '<option' + (n === selected ? ' selected' : '') + '>' + esc(n) + '</option>';
-    }).join('');
+  function quickAddHtml() {
+    var cls = lastQuickClass && (lastQuickClass === PERSONAL || findClass(lastQuickClass))
+      ? lastQuickClass
+      : (state.classes[0] ? state.classes[0].id : PERSONAL);
+    return '<form class="quick-add" id="quick-add" novalidate><div class="qa-grid">' +
+      '<div class="title-field full"><label for="qa-title">What’s due?</label>' +
+      '<input type="text" id="qa-title" placeholder="e.g. Lab report 3, Return library book" autocomplete="off" required></div>' +
+      '<div class="full"><label for="qa-class">Class</label><select id="qa-class">' + classOptions(cls) + '</select></div>' +
+      '<div><label for="qa-date">Date</label><input type="date" id="qa-date" value="' + todayKey() + '" required></div>' +
+      '<div><label for="qa-time">Time</label><input type="time" id="qa-time" value="23:59" required></div>' +
+      '<div class="add-field full"><button type="submit" class="btn btn-primary">Add</button></div>' +
+      '</div><p class="error" id="qa-error" role="alert" hidden></p></form>';
   }
+
+  function addFromQuickForm() {
+    var title = $('#qa-title').value.trim();
+    var classVal = $('#qa-class').value;
+    var date = $('#qa-date').value;
+    var time = $('#qa-time').value || '23:59';
+    var err = $('#qa-error');
+    var problem = !title ? 'Type what’s due.' : !/^\d{4}-\d{2}-\d{2}$/.test(date) ? 'Pick a date.' :
+      !/^\d{2}:\d{2}$/.test(time) ? 'Pick a time.' : '';
+    if (problem) {
+      err.textContent = problem;
+      err.hidden = false;
+      (!title ? $('#qa-title') : $('#qa-date')).focus();
+      return;
+    }
+    var cls = classVal === PERSONAL ? null : findClass(classVal);
+    state.items.push({
+      id: uid(),
+      title: title,
+      classId: cls ? cls.id : null,
+      due: date + 'T' + time,
+      category: cls ? guessCategory(title, cls) : 'Personal',
+      score: null,
+      done: false
+    });
+    state.started = true;
+    lastQuickClass = classVal;
+    save();
+    renderHome();
+    toast('Added “' + title + '”.');
+    var t = $('#qa-title');
+    if (t) t.focus();
+  }
+
+  // ---------------------------------------------------------------- shared lists
 
   function classOptions(selected) {
     var html = state.classes.map(function (c) {
       return '<option value="' + esc(c.id) + '"' + (c.id === selected ? ' selected' : '') + '>' + esc(c.name) + '</option>';
     }).join('');
-    return html + '<option value="' + PERSONAL + '"' + (selected === PERSONAL ? ' selected' : '') + '>Personal (work, library, applications…)</option>';
+    return html + '<option value="' + PERSONAL + '"' + (selected === PERSONAL ? ' selected' : '') + '>Not for a class (work, personal…)</option>';
   }
 
   function sortedItems(list) {
@@ -1064,13 +1051,14 @@
     var badge = it.done
       ? '<span class="badge badge-green">Done</span>'
       : '<span class="badge ' + (overdue ? 'badge-red' : soon ? 'badge-amber' : '') + '">' + esc(relative(due, now)) + '</span>';
+    var c = it.classId ? findClass(it.classId) : null;
     var html = '<li class="' + cls + '" data-id="' + esc(it.id) + '">' +
       '<label class="check"><input type="checkbox" data-action="toggle-done" data-id="' + esc(it.id) + '"' + (it.done ? ' checked' : '') +
       ' aria-label="Mark ' + esc(it.title) + ' complete"></label>' +
       '<div class="item-body"><div class="item-title">' + esc(it.title) + '</div>' +
-      '<div class="item-meta">' + esc(className(it)) + (it.classId ? ' · ' + esc(it.category) : '') + '</div>' +
-      '<div class="item-meta">' + esc(fmtDue(due)) + (it.src ? ' · from ' + esc(linkName(findLink(it.src))) : '') + '</div>' + badge;
-    if (it.classId) {
+      '<div class="item-meta">' + esc(className(it)) + ' · ' + esc(fmtDue(due)) + (it.src ? ' · from ' + esc(sourceLabel(findLink(it.src))) : '') + '</div>' + badge;
+    // A score box once it's done or past due, for classes that track grades.
+    if (c && c.categories.length && (it.done || overdue || it.score !== null)) {
       html += '<div class="score-edit"><label for="score-' + esc(it.id) + '">Score</label>' +
         '<input type="number" inputmode="decimal" min="0" step="any" id="score-' + esc(it.id) + '" data-score="' + esc(it.id) + '" value="' +
         (it.score === null ? '' : esc(it.score)) + '" placeholder="—"><span>%</span></div>';
@@ -1079,79 +1067,100 @@
     return html;
   }
 
-  function renderAssignments() {
-    var panel = $('#panel-deadlines');
-    var now = new Date();
-    var cls = lastQuickClass && (lastQuickClass === PERSONAL || findClass(lastQuickClass))
-      ? lastQuickClass
-      : (state.classes[0] ? state.classes[0].id : PERSONAL);
+  // ---------------------------------------------------------------- classes page
 
-    var html = '<form class="quick-add" id="quick-add" novalidate>' +
-      '<h3>Quick add a deadline</h3><div class="qa-grid">' +
-      '<div class="title-field full"><label for="qa-title">What’s due?</label>' +
-      '<input type="text" id="qa-title" placeholder="e.g. Lab report 3, Return library book" autocomplete="off" required></div>' +
-      '<div><label for="qa-class">Class</label><select id="qa-class">' + classOptions(cls) + '</select></div>' +
-      '<div><label for="qa-cat">Category</label><select id="qa-cat">' + categoryOptions(cls) + '</select></div>' +
-      '<div><label for="qa-date">Due date</label><input type="date" id="qa-date" value="' + todayKey() + '" required></div>' +
-      '<div><label for="qa-time">Time</label><input type="time" id="qa-time" value="23:59" required></div>' +
-      '<div' + (cls === PERSONAL ? ' hidden' : '') + ' id="qa-score-wrap"><label for="qa-score">Score % (optional)</label>' +
-      '<input type="number" inputmode="decimal" min="0" step="any" id="qa-score" placeholder="—"></div>' +
-      '<div class="add-field"><button type="submit" class="btn btn-red">Add</button></div>' +
-      '</div><p class="error" id="qa-error" role="alert" hidden></p></form>';
+  var linkFormOpen = false;
 
-    var visible = sortedItems(state.items.filter(function (it) { return showCompleted || !it.done; }));
-    var doneCount = state.items.filter(function (it) { return it.done; }).length;
-    var overdueCount = state.items.filter(function (it) { return !it.done && parseDue(it.due) < now; }).length;
-
-    html += '<div class="list-head"><h3>To do' + (overdueCount ? ' <span class="badge badge-red">' + overdueCount + ' overdue</span>' : '') + '</h3>' +
-      '<label class="check-inline"><input type="checkbox" id="show-completed"' + (showCompleted ? ' checked' : '') + '> Show completed (' + doneCount + ')</label></div>';
-
-    if (!state.items.length) {
-      html += '<div class="empty">No deadlines yet. Add your first one above. It takes about 10 seconds.</div>';
-    } else if (!visible.length) {
-      html += '<div class="empty">All caught up! 🎉 Nothing left to do.</div>';
-    } else {
-      html += '<ul class="items">' + visible.map(function (it) { return itemHtml(it, now); }).join('') + '</ul>';
+  function renderClasses() {
+    var panel = $('#panel-classes');
+    var html = '';
+    if (!state.classes.length) {
+      html += '<div class="empty">No classes yet.</div>';
     }
+    state.classes.forEach(function (c) {
+      var g = gradeStats(c);
+      var a = absenceStatus(c);
+      var absAlert = a.level === 'one' || a.level === 'zero' || a.level === 'over';
+      var dates = c.absences.slice().sort();
+      html += '<div class="card class-card"><h4>' + esc(c.name) + '</h4><div class="class-stats">' +
+        '<div class="stat"><span class="num">' + (c.categories.length && g.current !== null ? fmtPct(g.current) : '—') + '</span>' +
+        '<span class="lbl">' + (!c.categories.length ? 'Grade: add weights' : c.goal === null ? 'Grade now' : 'Grade now · goal ' + esc(fmtPct(c.goal))) + '</span></div>' +
+        '<div class="stat' + (absAlert ? ' alert' : '') + '"><span class="num">' + (a.remaining === null ? '—' : Math.max(0, a.remaining)) + '</span>' +
+        '<span class="lbl">' + (a.remaining === null ? 'No absence limit' : 'Absences left') + '</span></div></div>' +
+        '<button type="button" class="btn btn-outline wide" data-action="miss-today" data-id="' + esc(c.id) + '">I missed class today</button>';
+
+      // Details stay folded away until needed.
+      html += '<details class="more"><summary>Grade goal</summary>';
+      if (!c.categories.length) {
+        html += '<p class="small">Stay Ahead doesn’t know how this class is graded yet. Choose <strong>Add or edit classes</strong> below, then <strong>Edit</strong> next to ' +
+          esc(c.name) + ' and upload the syllabus.</p>';
+      } else {
+        html += '<div class="goal-row"><div class="field"><label for="goal-' + esc(c.id) + '">Goal grade (%)</label>' +
+          '<input type="number" inputmode="decimal" min="0" max="200" step="any" id="goal-' + esc(c.id) + '" data-goal="' + esc(c.id) + '" value="' +
+          (c.goal === null ? '' : esc(c.goal)) + '" placeholder="e.g. 90"></div></div>' +
+          '<div aria-live="polite" id="goal-msg-' + esc(c.id) + '">' + goalMessage(c, g) + '</div>' +
+          '<table class="cat-table"><thead><tr><th>Category</th><th class="num">Weight</th><th class="num">Scored</th><th class="num">Average</th></tr></thead><tbody>' +
+          g.rows.map(function (r) {
+            return '<tr><td>' + esc(r.name) + '</td><td class="num">' + fmtPct(r.weight) + '</td><td class="num">' + r.scored + ' / ' + r.count +
+              '</td><td class="num">' + (r.avg === null ? '—' : fmtPct(r.avg)) + '</td></tr>';
+          }).join('') + '</tbody></table>' +
+          '<p class="muted small">Enter scores on <a href="index.html">Today</a> once something is done.</p>';
+      }
+      html += '</details><details class="more"><summary>Absences (' + dates.length + ')</summary>' +
+        (c.penaltyNote ? '<p class="small">Policy: ' + esc(c.penaltyNote) + '</p>' : '') +
+        (dates.length ? '<ul class="absence-log" aria-label="Logged absences">' + dates.map(function (d) {
+          return '<li>' + esc(fmtDay(parseDateKey(d))) +
+            '<button type="button" class="icon-btn" data-action="remove-absence" data-id="' + esc(c.id) + '" data-date="' + esc(d) +
+            '" aria-label="Remove absence on ' + esc(fmtDay(parseDateKey(d))) + '">×</button></li>';
+        }).join('') + '</ul>' : '<p class="muted small">None yet.</p>') +
+        '<div class="log-row"><div class="field"><label for="abs-date-' + esc(c.id) + '">Missed another day?</label>' +
+        '<input type="date" id="abs-date-' + esc(c.id) + '" value="' + todayKey() + '"></div>' +
+        '<button type="button" class="btn" data-action="log-absence" data-id="' + esc(c.id) + '">Add</button></div></details></div>';
+    });
+    html += '<button type="button" class="btn btn-primary wide" data-action="edit-classes">' + (state.classes.length ? 'Add or edit classes' : '+ Add a class') + ' (upload a syllabus)</button>';
+
+    html += '<div class="linked"><h3>Linked calendars</h3>';
+    if (state.links.length) html += '<ul class="link-list">' + state.links.map(linkCardHtml).join('') + '</ul>';
+    else html += '<p class="muted small">Bring in Canvas, Google Calendar, BAND or your work schedule.</p>';
+    html += linkFormOpen ? linkFormHtml()
+      : '<button type="button" class="btn btn-outline" data-action="link-open">Link another calendar</button>';
+    html += '</div>';
     panel.innerHTML = html;
   }
 
-  function addFromQuickForm() {
-    var title = $('#qa-title').value.trim();
-    var classVal = $('#qa-class').value;
-    var date = $('#qa-date').value;
-    var time = $('#qa-time').value || '23:59';
-    var category = $('#qa-cat').value;
-    var scoreRaw = $('#qa-score').value;
-    var err = $('#qa-error');
-
-    var problem = !title ? 'Type what’s due.' : !/^\d{4}-\d{2}-\d{2}$/.test(date) ? 'Pick a due date.' :
-      !/^\d{2}:\d{2}$/.test(time) ? 'Pick a time.' : '';
-    var score = toNum(scoreRaw);
-    if (!problem && scoreRaw !== '' && (score === null || score < 0)) problem = 'Score must be a number, 0 or more.';
-    if (problem) {
-      err.textContent = problem;
-      err.hidden = false;
-      (!title ? $('#qa-title') : !date ? $('#qa-date') : $('#qa-score')).focus();
-      return;
-    }
-
-    var isPersonal = classVal === PERSONAL;
-    state.items.push({
-      id: uid(),
-      title: title,
-      classId: isPersonal ? null : classVal,
-      due: date + 'T' + time,
-      category: isPersonal ? 'Personal' : category,
-      score: isPersonal ? null : score,
-      done: false
-    });
-    lastQuickClass = classVal;
-    save();
-    renderAssignments();
-    toast('Added “' + title + '”.');
-    $('#qa-title').focus();
+  function linkFormHtml() {
+    return '<form id="link-form" class="link-row" novalidate>' +
+      '<label for="link-url">Calendar link</label>' +
+      '<input type="url" id="link-url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://… or webcal://…">' +
+      '<div class="row-actions"><button type="submit" class="btn btn-red" id="link-submit">Link it</button>' +
+      '<button type="button" class="btn" data-action="link-close">Cancel</button></div>' +
+      '<p class="error" id="link-error" role="alert" hidden></p></form>' +
+      '<details class="help"><summary>Where do I find a calendar link?</summary>' + LINK_HELP + '</details>';
   }
+
+  var LINK_HELP =
+    '<ul class="small help-list">' +
+    '<li><strong>Canvas:</strong> on a computer, Calendar, then Calendar Feed (bottom right). Assignments become to-dos.</li>' +
+    '<li><strong>Google Calendar:</strong> on a computer, Settings, click your calendar, then copy <em>Secret address in iCal format</em>. Some school accounts hide it.</li>' +
+    '<li><strong>BAND:</strong> in the band, Calendar, then Manage Events, then Export Band Calendars.</li>' +
+    '<li><strong>Work schedule apps</strong> (When I Work, 7shifts, Deputy, Sling…): look for Calendar sync or Subscribe in your profile or settings.</li>' +
+    '<li><strong>Notability</strong> can’t link. Export the note as a PDF and upload it as a syllabus instead.</li>' +
+    '</ul><p class="small muted">Treat these links like a password. Stay Ahead keeps them only in this browser.</p>';
+
+
+
+
+  // ---------------------------------------------------------------- my classes
+
+
+  // ---------------------------------------------------------------- assignments
+
+
+
+
+
+
+
 
   // ---------------------------------------------------------------- grade goal
 
@@ -1210,39 +1219,6 @@
       fmtPct(s.remaining) + ' of your final grade. The highest you can still finish with is ' + fmtPct(best) + '.</p></div>';
   }
 
-  function renderGrades() {
-    var panel = $('#panel-grades');
-    if (!state.classes.length) {
-      panel.innerHTML = '<div class="empty">Add a class on the <a href="classes.html">My Classes</a> page to track grades.</div>';
-      return;
-    }
-    var html = '<h3>Grade goal</h3><p class="muted small">Enter scores on the <a href="deadlines.html">Deadlines</a> page. Each category’s weight is split evenly across its assignments. ' +
-      'Ungraded assignments, and categories with nothing added yet, count as remaining work.</p>';
-    state.classes.forEach(function (c) {
-      if (!c.categories.length) {
-        html += '<div class="card"><h4>' + esc(c.name) + '</h4>' +
-          '<p class="small">Stay Ahead doesn’t know how this class is graded yet. On <a href="classes.html">My Classes</a>, choose <strong>Edit classes</strong>, ' +
-          'then <strong>Edit</strong> next to ' + esc(c.name) + ' and upload the syllabus (or type the grade weights).</p></div>';
-        return;
-      }
-      var s = gradeStats(c);
-      html += '<div class="card"><h4>' + esc(c.name) + '</h4>' +
-        '<p class="muted small" style="margin:0">Current grade</p>' +
-        '<p class="big-grade">' + (s.current === null ? '—' : fmtPct(s.current)) + '</p>' +
-        '<p class="muted small" style="margin:.2rem 0 0">' + (s.current === null ? 'No scores entered yet.' : fmtPct(s.graded) + ' of the final grade has been scored.') + '</p>' +
-        '<table class="cat-table"><thead><tr><th>Category</th><th class="num">Weight</th><th class="num">Scored</th><th class="num">Average</th></tr></thead><tbody>' +
-        s.rows.map(function (r) {
-          return '<tr><td>' + esc(r.name) + '</td><td class="num">' + fmtPct(r.weight) + '</td><td class="num">' + r.scored + ' / ' + r.count +
-            '</td><td class="num">' + (r.avg === null ? '—' : fmtPct(r.avg)) + '</td></tr>';
-        }).join('') + '</tbody></table>' +
-        (s.unmatched ? '<p class="small" style="color:var(--amber-text)">' + plural(s.unmatched, 'assignment') + ' use a category this class no longer has and are not counted.</p>' : '') +
-        '<div class="goal-row"><div class="field"><label for="goal-' + esc(c.id) + '">Goal grade (%)</label>' +
-        '<input type="number" inputmode="decimal" min="0" max="200" step="any" id="goal-' + esc(c.id) + '" data-goal="' + esc(c.id) + '" value="' +
-        (c.goal === null ? '' : esc(c.goal)) + '" placeholder="e.g. 90"></div></div>' +
-        '<div aria-live="polite" id="goal-msg-' + esc(c.id) + '">' + goalMessage(c, s) + '</div></div>';
-    });
-    panel.innerHTML = html;
-  }
 
   // ---------------------------------------------------------------- absences
 
@@ -1254,43 +1230,6 @@
     return { used: used, remaining: remaining, level: level };
   }
 
-  function renderAbsences() {
-    var panel = $('#panel-absences');
-    if (!state.classes.length) {
-      panel.innerHTML = '<div class="empty">Add a class on the <a href="classes.html">My Classes</a> page to track absences.</div>';
-      return;
-    }
-    var html = '<h3>Absences</h3>';
-    state.classes.forEach(function (c) {
-      var s = absenceStatus(c);
-      var warn = '';
-      var penalty = c.penaltyNote ? '<p>Penalty: ' + esc(c.penaltyNote) + '</p>' : '';
-      if (s.level === 'one') warn = '<div class="callout callout-warn" role="status"><p>⚠ Only 1 absence left in ' + esc(c.name) + '.</p>' + penalty + '</div>';
-      if (s.level === 'zero') warn = '<div class="callout callout-bad" role="status"><p>⚠ No absences left. The next one goes past the limit.</p>' + penalty + '</div>';
-      if (s.level === 'over') warn = '<div class="callout callout-bad" role="status"><p>⛔ Limit passed by ' + plural(-s.remaining, 'absence') + '.</p>' + penalty + '</div>';
-
-      var dates = c.absences.slice().sort();
-      html += '<div class="card"><h4>' + esc(c.name) + '</h4>' +
-        '<div class="stats">' +
-        '<div class="stat"><span class="num">' + (c.absencesAllowed === null ? '—' : c.absencesAllowed) + '</span><span class="lbl">Allowed</span></div>' +
-        '<div class="stat"><span class="num">' + s.used + '</span><span class="lbl">Used</span></div>' +
-        '<div class="stat' + (s.level === 'one' || s.level === 'zero' || s.level === 'over' ? ' alert' : '') + '"><span class="num">' +
-        (s.remaining === null ? '—' : Math.max(0, s.remaining)) + '</span><span class="lbl">Remaining</span></div></div>' +
-        (c.absencesAllowed === null ? '<p class="muted small">No absence limit set for this class.</p>' : '') +
-        (s.level === 'ok' && c.penaltyNote ? '<p class="muted small">Policy: ' + esc(c.penaltyNote) + '</p>' : '') +
-        warn +
-        '<div class="log-row" style="margin-top:.75rem"><div class="field"><label for="abs-date-' + esc(c.id) + '">Date missed</label>' +
-        '<input type="date" id="abs-date-' + esc(c.id) + '" value="' + todayKey() + '"></div>' +
-        '<button type="button" class="btn btn-red" data-action="log-absence" data-id="' + esc(c.id) + '">Log absence</button></div>' +
-        (dates.length ? '<ul class="absence-log" aria-label="Logged absences">' + dates.map(function (d) {
-          return '<li>' + esc(fmtDay(parseDateKey(d))) +
-            '<button type="button" class="icon-btn" data-action="remove-absence" data-id="' + esc(c.id) + '" data-date="' + esc(d) +
-            '" aria-label="Remove absence on ' + esc(fmtDay(parseDateKey(d))) + '">×</button></li>';
-        }).join('') + '</ul>' : '') +
-        '</div>';
-    });
-    panel.innerHTML = html;
-  }
 
   // ---------------------------------------------------------------- calendar view
 
@@ -1355,19 +1294,19 @@
     if (selEvents.length) html += '<h4 class="sched-title">Schedule</h4>' + eventListHtml(selEvents);
     html += '</div>';
     if (!state.links.length) {
-      html += '<p class="small muted">Want work shifts, BAND events or your Canvas calendar here too? <a href="apps.html">Connect apps</a>.</p>';
+      html += '<p class="small muted">Want work shifts or Canvas here too? Link a calendar on <a href="classes.html">Classes</a>.</p>';
     }
 
-    html += '<div class="export-box"><h3>Add to Google Calendar, Apple Calendar or Outlook</h3>' +
+    html += '<details class="export-box"><summary>Put these on your phone’s calendar</summary>' +
       '<p class="small">Download a calendar file with all your assignments and personal deadlines. Each one gets two reminders: 1 day before and 1 hour before.</p>' +
       '<label class="check-inline"><input type="checkbox" id="ics-skip-done"> Leave out completed items</label>' +
       (state.items.some(function (it) { return it.src; })
-        ? '<label class="check-inline"><input type="checkbox" id="ics-skip-linked" checked> Leave out deadlines from connected apps (they’re already in those apps)</label>' : '') +
+        ? '<label class="check-inline"><input type="checkbox" id="ics-skip-linked" checked> Leave out things from linked calendars (they’re already in those apps)</label>' : '') +
       '<div class="row-actions" style="margin-top:.4rem"><button type="button" class="btn btn-primary" data-action="export-ics">Download calendar (.ics)</button></div>' +
       '<p class="small muted" style="margin-top:.75rem">iPhone/Mac: open the file and choose <strong>Add All</strong>. ' +
       'Google Calendar: on a computer, open calendar.google.com, then <strong>Settings → Import &amp; export → Import</strong> and pick the file (Google may not keep the reminders). ' +
       'Outlook: <strong>Add calendar → Upload from file</strong> ' +
-      '(or double-click the file in Outlook for Windows). Re-importing after changes may create duplicates in some apps.</p></div>';
+      '(or double-click the file in Outlook for Windows). Re-importing after changes may create duplicates in some apps.</p></details>';
 
     panel.innerHTML = html;
   }
@@ -1378,65 +1317,22 @@
   // (POST /api/calendar) because browsers can't read other sites' feeds directly.
   // Links and the events they bring in are saved only in this browser, like everything else.
   var REFRESH_AFTER_MS = 2 * 3600 * 1000;
-  var linkFormApp = 'canvas';
   var syncing = {};
 
   function findLink(id) {
     return state.links.filter(function (l) { return l.id === id; })[0] || null;
   }
 
+  // Short source name for list rows: "Canvas" rather than the calendar's full name.
+  function sourceLabel(l) {
+    return l && l.app !== 'other' ? APPS[l.app].label : linkName(l);
+  }
+
   function linkName(l) {
-    return l ? (l.name || APPS[l.app].label) : 'a connected app';
+    return l ? (l.name || APPS[l.app].label) : 'a linked calendar';
   }
 
-  function linkSteps(appKey) {
-    var a = APPS[appKey];
-    return '<ol class="steps small">' + a.steps.map(function (st) { return '<li>' + st + '</li>'; }).join('') + '</ol>' +
-      (a.note ? '<p class="small muted">' + a.note + '</p>' : '');
-  }
 
-  function renderApps() {
-    var panel = $('#panel-apps');
-    if (!panel) return;
-    var a = APPS[linkFormApp];
-    var html = '<form class="quick-add link-form" id="link-form" novalidate><h3>Connect an app</h3>' +
-      '<div class="qa-grid">' +
-      '<div class="full"><label for="link-app">Which app?</label><select id="link-app">' +
-      Object.keys(APPS).map(function (k) {
-        return '<option value="' + k + '"' + (k === linkFormApp ? ' selected' : '') + '>' + esc(APPS[k].label) + '</option>';
-      }).join('') + '</select></div>' +
-      '<div class="full">' + linkSteps(linkFormApp) + '</div>' +
-      '<div class="full"><label for="link-url">Paste the link</label>' +
-      '<input type="url" id="link-url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="' + esc(a.placeholder) + '"></div>' +
-      '<div class="full"><fieldset class="mode-pick"><legend>Show what it brings in as</legend>' +
-      '<label class="check-inline"><input type="radio" name="link-mode" value="deadlines"' + (a.mode === 'deadlines' ? ' checked' : '') + '> ' +
-      '<span><strong>Deadlines</strong>: added to your to-do list, with checkboxes and scores</span></label>' +
-      '<label class="check-inline"><input type="radio" name="link-mode" value="schedule"' + (a.mode === 'schedule' ? ' checked' : '') + '> ' +
-      '<span><strong>Schedule</strong>: shown on your calendar and home page (good for shifts, practices and events)</span></label>' +
-      '</fieldset></div>' +
-      '<div class="add-field"><button type="submit" class="btn btn-red" id="link-submit">Connect</button></div>' +
-      '</div><p class="error" id="link-error" role="alert" hidden></p>' +
-      '<p class="small muted">Treat these links like a password: anyone who has one can see that calendar. Stay Ahead keeps the link only in this browser.</p></form>';
-
-    html += '<div class="list-head"><h3>Connected</h3>' +
-      (state.links.length > 1 ? '<button type="button" class="btn btn-small" data-action="link-refresh-all">Refresh all</button>' : '') + '</div>';
-    if (!state.links.length) {
-      html += '<div class="empty">Nothing connected yet. Pick an app above and paste its link.</div>';
-    } else {
-      html += '<ul class="link-list">' + state.links.map(linkCardHtml).join('') + '</ul>';
-    }
-
-    html += '<div class="export-box"><h3>Notability and other note apps</h3>' +
-      '<p class="small">Notability doesn’t offer a calendar link or any way for other apps to connect to it. ' +
-      'If your syllabus or schedule is in Notability, export that note as a PDF (<strong>Share → Export → PDF</strong>, then save it to Files), ' +
-      'then upload the PDF on <a href="classes.html">My Classes</a> with <strong>Upload syllabus</strong>. ' +
-      'A screenshot of the page works too, with <strong>Upload photo</strong>.</p></div>';
-
-    html += '<div class="export-box"><h3>Put your Stay Ahead deadlines in Google Calendar</h3>' +
-      '<p class="small">Download your deadlines as a calendar file on the <a href="calendar.html">Calendar</a> page, then import it into Google Calendar. ' +
-      'It’s a one-time copy, so download and import again after big changes.</p></div>';
-    panel.innerHTML = html;
-  }
 
   function linkCardHtml(l) {
     var count = l.mode === 'deadlines'
@@ -1444,15 +1340,14 @@
       : 0;
     var upcoming = l.events.filter(function (e) { return eventEnd(e) >= new Date(); }).length;
     var parts = [];
-    if (l.mode === 'deadlines') parts.push(plural(count, 'deadline'));
+    if (l.mode === 'deadlines') parts.push(plural(count, 'to-do'));
     if (l.events.length) parts.push(plural(upcoming, 'upcoming event'));
     var when = syncing[l.id] ? 'Updating…' : l.lastSync ? 'Updated ' + agoText(new Date(l.lastSync)) : 'Not updated yet';
     var html = '<li class="card link-card"><div class="link-card-head"><div>' +
       '<h4>' + esc(linkName(l)) + '</h4>' +
-      '<p class="muted small">' + esc(APPS[l.app].label) + ' · ' + (l.mode === 'deadlines' ? 'Deadlines' : 'Schedule') +
-      (parts.length ? ' · ' + esc(parts.join(', ')) : '') + ' · ' + esc(when) + '</p></div>' +
+      '<p class="muted small">' + (parts.length ? esc(parts.join(', ')) + ' · ' : '') + esc(when) + '</p></div>' +
       '<div class="row-actions"><button type="button" class="btn btn-small" data-action="link-refresh" data-id="' + esc(l.id) + '"' + (syncing[l.id] ? ' disabled' : '') + '>Refresh</button>' +
-      '<button type="button" class="btn btn-small" data-action="link-remove" data-id="' + esc(l.id) + '">Remove</button></div></div>';
+      '<button type="button" class="btn btn-small" data-action="link-remove" data-id="' + esc(l.id) + '">Unlink</button></div></div>';
     if (l.error) html += '<p class="error small">' + esc(l.error) + '</p>';
 
     var courses = Object.keys(l.courses || {}).sort();
@@ -1476,43 +1371,46 @@
     return fmtDay(d);
   }
 
-  function addLinkFromForm() {
-    var input = $('#link-url');
-    var err = $('#link-error');
-    var url = input.value.trim();
-    var mode = (document.querySelector('input[name="link-mode"]:checked') || {}).value || APPS[linkFormApp].mode;
+  function appFor(url) {
+    if (/instructure\.com|canvas|\/feeds\/calendars\//i.test(url)) return 'canvas';
+    if (/google\.com/i.test(url)) return 'google';
+    if (/band\.us/i.test(url)) return 'band';
+    return 'other';
+  }
+
+  // Links a calendar from either form (first visit or Classes page).
+  function addLink(url, input, err, btn, idleLabel) {
     var problem = !url ? 'Paste the link first.' :
       !/^(https?|webcals?):\/\/[^\s]+\.[^\s]+/i.test(url) ? 'That doesn’t look like a link. It should start with https:// or webcal://.' :
-      state.links.some(function (l) { return l.url === url; }) ? 'That link is already connected.' : '';
+      state.links.some(function (l) { return l.url === url; }) ? 'That calendar is already linked.' : '';
     if (problem) { err.textContent = problem; err.hidden = false; input.focus(); return; }
-
-    var link = { id: uid(), app: linkFormApp, name: '', url: url, mode: mode, lastSync: '', error: '', courses: {}, dismissed: [], events: [] };
-    var btn = $('#link-submit');
+    var app = appFor(url);
+    var link = { id: uid(), app: app, name: '', url: url, mode: app === 'canvas' ? 'deadlines' : 'schedule', lastSync: '', error: '', courses: {}, dismissed: [], events: [] };
     btn.disabled = true;
-    btn.textContent = 'Connecting…';
+    btn.textContent = 'Linking…';
     fetchLink(link).then(function (data) {
       state.links.push(link);
-      link.justAdded = true;
+      state.started = true;
       createdClasses = 0;
       var added = applyEvents(link, data);
       var made = createdClasses;
+      linkFormOpen = false;
       save();
-      renderApps();
-      delete link.justAdded;
+      showView();
       toast(connectedMessage(link, added, data.events.length) +
-        (made ? ' Made ' + plural(made, 'class') + ' from your Canvas courses. Add their grade weights on My Classes.' : ''));
+        (made ? ' Made ' + plural(made, 'class') + ' from your Canvas courses.' : ''));
     }, function (message) {
       btn.disabled = false;
-      btn.textContent = 'Connect';
+      btn.textContent = idleLabel;
       err.textContent = message;
       err.hidden = false;
     });
   }
 
   function connectedMessage(link, added, total) {
-    if (!total) return 'Connected ' + linkName(link) + ', but it has nothing from the last 2 months or the next year.';
-    return 'Connected ' + linkName(link) + '. ' + (link.mode === 'deadlines'
-      ? plural(added, 'deadline') + ' added' + (link.events.length ? ' and ' + plural(link.events.length, 'event') + ' put on your calendar' : '') + '.'
+    if (!total) return 'Linked ' + linkName(link) + ', but it has nothing from the last 2 months or the next year.';
+    return 'Linked ' + linkName(link) + '. ' + (link.mode === 'deadlines'
+      ? plural(added, 'to-do') + ' added' + (link.events.length ? ' and ' + plural(link.events.length, 'event') + ' put on your calendar' : '') + '.'
       : plural(link.events.length, 'event') + ' put on your calendar.');
   }
 
@@ -1564,7 +1462,7 @@
       return all || !l.lastSync || new Date() - new Date(l.lastSync) > REFRESH_AFTER_MS;
     });
     if (!due.length) return;
-    if (PAGE === 'apps') renderApps();
+    if (PAGE === 'classes' && !wiz) renderClasses();
     due.reduce(function (p, l) { return p.then(function () { return syncLink(l); }); }, Promise.resolve())
       .then(function () {
         var active = document.activeElement;
@@ -1743,6 +1641,13 @@
   }
 
   function onLinkAction(action, el) {
+    if (action === 'link-open' || action === 'link-close') {
+      linkFormOpen = action === 'link-open';
+      renderClasses();
+      var u = $('#link-url');
+      if (u) u.focus();
+      return;
+    }
     var link = findLink(el.dataset.id);
     if (action === 'link-refresh-all') {
       refreshLinks(true);
@@ -1751,9 +1656,9 @@
     if (!link) return;
     if (action === 'link-refresh') {
       var p = syncLink(link);
-      renderApps();
+      renderPanel(currentTab);
       p.then(function () {
-        renderApps();
+        renderPanel(currentTab);
         var cur = findLink(link.id);
         toast(cur && cur.error ? 'Couldn’t update ' + linkName(cur) + '.' : 'Updated ' + linkName(cur) + '.');
       });
@@ -1763,10 +1668,10 @@
       var keep = state.items.filter(function (it) { return it.src === link.id && (it.done || it.score !== null); }).length;
       var drop = state.items.filter(function (it) { return it.src === link.id; }).length - keep;
       confirmInPage({
-        title: 'Disconnect ' + linkName(link) + '?',
+        title: 'Unlink ' + linkName(link) + '?',
         message: (drop ? plural(drop, 'deadline') + ' it added will be removed' + (keep ? ', and the ' + keep + ' you finished or scored will stay' : '') + '. '
-          : 'Its events will be removed from your calendar. ') + 'You can connect it again any time.',
-        okLabel: 'Disconnect',
+          : 'Its events will be removed from your calendar. ') + 'You can link it again any time.',
+        okLabel: 'Unlink',
         onOk: function () {
           state.links = state.links.filter(function (l) { return l.id !== link.id; });
           state.items = state.items.filter(function (it) {
@@ -1775,8 +1680,8 @@
             return false;
           });
           save();
-          renderApps();
-          toast('Disconnected.');
+          renderPanel(currentTab);
+          toast('Unlinked.');
         }
       });
     }
@@ -2017,7 +1922,7 @@
       if (!parseDateKey(d)) { toast('Pick the date you missed.'); return; }
       c.absences.push(d);
       save();
-      renderAbsences();
+      renderPanel(currentTab);
       var st = absenceStatus(c);
       toast(st.remaining === null ? 'Absence logged.' :
         st.remaining < 0 ? 'Logged. You are past the absence limit for ' + c.name + '.' :
@@ -2030,8 +1935,8 @@
       if (i < 0) return;
       cl.absences.splice(i, 1);
       save();
-      renderAbsences();
-      toast('Absence removed.', function () { cl.absences.push(el.dataset.date); save(); renderAbsences(); });
+      renderPanel(currentTab);
+      toast('Absence removed.', function () { cl.absences.push(el.dataset.date); save(); renderPanel(currentTab); });
       return;
     }
     if (action === 'cal-prev' || action === 'cal-next') {
@@ -2049,6 +1954,24 @@
       return;
     }
     if (action === 'export-ics') { exportIcs(); return; }
+    if (action === 'toggle-add') { adding = !adding; renderHome(); if (adding) $('#qa-title').focus(); return; }
+    if (action === 'show-later') { showLater = true; renderHome(); return; }
+    if (action === 'show-done') { showCompleted = true; renderHome(); return; }
+    if (action === 'skip-start') { state.started = true; save(); adding = true; renderHome(); $('#qa-title').focus(); return; }
+    if (action === 'miss-today') {
+      var mc = findClass(el.dataset.id);
+      if (!mc) return;
+      var today = todayKey();
+      if (mc.absences.indexOf(today) >= 0) { toast('Already logged for today.'); return; }
+      mc.absences.push(today);
+      save();
+      renderClasses();
+      var ms = absenceStatus(mc);
+      toast(ms.remaining === null ? 'Absence logged.' : ms.remaining < 0 ? 'Logged. You’re past the absence limit for ' + mc.name + '.' :
+        'Logged. ' + plural(ms.remaining, 'absence') + ' left in ' + mc.name + '.',
+        function () { mc.absences = mc.absences.filter(function (d, i, arr) { return !(d === today && arr.indexOf(d) === i); }); save(); renderClasses(); });
+      return;
+    }
     if (action.indexOf('link-') === 0) { onLinkAction(action, el); return; }
     if (action === 'edit-classes') { startWizard(true); $('#setup').scrollIntoView({ block: 'start' }); return; }
     if (action === 'export-backup') { exportBackup(); return; }
@@ -2071,25 +1994,12 @@
 
   app.addEventListener('submit', function (e) {
     if (e.target.id === 'quick-add') { e.preventDefault(); addFromQuickForm(); }
-    if (e.target.id === 'link-form') { e.preventDefault(); addLinkFromForm(); }
+    if (e.target.id === 'link-form') { e.preventDefault(); addLink($('#link-url').value.trim(), $('#link-url'), $('#link-error'), $('#link-submit'), 'Link it'); }
+    if (e.target.id === 'start-form') { e.preventDefault(); addLink($('#start-link').value.trim(), $('#start-link'), $('#start-error'), $('#start-submit'), 'Connect Canvas'); }
   });
 
   app.addEventListener('change', function (e) {
     var t = e.target;
-    if (t.id === 'qa-class') {
-      $('#qa-cat').innerHTML = categoryOptions(t.value);
-      $('#qa-score-wrap').hidden = t.value === PERSONAL;
-      return;
-    }
-    if (t.id === 'show-completed') { showCompleted = t.checked; renderAssignments(); return; }
-    if (t.id === 'link-app') {
-      var typed = $('#link-url') ? $('#link-url').value : '';
-      linkFormApp = t.value;
-      renderApps();
-      $('#link-url').value = typed;
-      $('#link-app').focus();
-      return;
-    }
     if (t.dataset.course) { mapCourse(t.dataset.link, t.dataset.course, t.value); return; }
     if (t.dataset.score) {
       var it = findItem(t.dataset.score);
@@ -2107,7 +2017,7 @@
   app.addEventListener('input', function (e) {
     var t = e.target;
     if (t.id === 'qa-title' || t.id === 'qa-date') { var err = $('#qa-error'); if (err) err.hidden = true; }
-    if (t.id === 'link-url') { var lerr = $('#link-error'); if (lerr) lerr.hidden = true; }
+    if (t.id === 'link-url' || t.id === 'start-link') { var lerr = $(t.id === 'link-url' ? '#link-error' : '#start-error'); if (lerr) lerr.hidden = true; }
     if (!t.dataset.goal) return;
     var c = findClass(t.dataset.goal);
     if (!c) return;
@@ -2124,9 +2034,8 @@
     var setup = $('#setup');
     var tool = $('#tool');
     var head = $('#tool-head');
-    // My Classes opens the setup steps until there are classes. Every other page works
-    // without classes (Grade Goals and Absences say what they need).
-    if (wiz || (!state.setupComplete && !state.classes.length && PAGE === 'classes')) {
+    // classes.html#add (from the first-visit question) opens the class setup steps.
+    if (wiz || (PAGE === 'classes' && location.hash === '#add' && !state.classes.length)) {
       if (!wiz) startWizardSilently();
       setup.hidden = false;
       tool.hidden = true;
