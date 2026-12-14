@@ -260,7 +260,10 @@
   }
 
   function emptyForm() {
-    return { id: null, name: '', categories: defaultCategories(), absencesAllowed: '', penaltyNote: '' };
+    return {
+      id: null, name: '', categories: defaultCategories(), absencesAllowed: '', penaltyNote: '',
+      found: null, importing: false, importError: '', importNote: '', pasteOpen: false, pasteText: ''
+    };
   }
 
   function startWizard(editing) {
@@ -271,7 +274,8 @@
       classes: JSON.parse(JSON.stringify(state.classes)),
       form: editing ? null : emptyForm(),
       formError: '',
-      stepError: ''
+      stepError: '',
+      pending: {}
     };
     if (editing && !wiz.classes.length) wiz.form = emptyForm();
     showView();
@@ -309,7 +313,8 @@
         wiz.classes.forEach(function (c) {
           html += '<li><div class="grow"><div class="name">' + esc(c.name) + '</div>' +
             '<div class="muted small">' + esc(c.categories.map(function (x) { return x.name + ' ' + x.weight + '%'; }).join(', ')) +
-            ' · ' + (c.absencesAllowed === null ? 'no absence limit' : plural(c.absencesAllowed, 'absence') + ' allowed') + '</div></div>' +
+            ' · ' + (c.absencesAllowed === null ? 'no absence limit' : plural(c.absencesAllowed, 'absence') + ' allowed') +
+            (wiz.pending[c.id] && wiz.pending[c.id].length ? ' · ' + plural(wiz.pending[c.id].length, 'due date') + ' to add' : '') + '</div></div>' +
             '<button type="button" class="btn btn-small" data-action="wiz-edit-class" data-id="' + esc(c.id) + '">Edit</button>' +
             '<button type="button" class="icon-btn" data-action="wiz-remove-class" data-id="' + esc(c.id) + '" aria-label="Remove ' + esc(c.name) + '">×</button></li>';
         });
@@ -320,6 +325,7 @@
         var f = wiz.form;
         var total = weightTotal(f.categories);
         html += '<div class="class-form"><h4>' + (f.id ? 'Edit class' : 'New class') + '</h4>' +
+          syllabusBoxHtml(f) +
           '<div class="field"><label for="cf-name">Class name</label>' +
           '<input type="text" id="cf-name" data-form="name" placeholder="e.g. BIO 101" value="' + esc(f.name) + '" autocomplete="off"></div>' +
           '<fieldset class="field" style="border:0;padding:0;margin:0 0 1rem"><legend style="font-weight:600;font-size:.95rem;margin-bottom:.3rem">Grade weights by category</legend>';
@@ -337,6 +343,7 @@
           '<p class="hint">Leave blank if this class has no absence limit.</p></div>' +
           '<div class="field"><label for="cf-penalty">Penalty for going over (note)</label>' +
           '<textarea id="cf-penalty" data-form="penaltyNote" placeholder="e.g. Each extra absence drops the final grade by 5%">' + esc(f.penaltyNote) + '</textarea></div>' +
+          foundItemsHtml(f) +
           (wiz.formError ? '<p class="error" role="alert">' + esc(wiz.formError) + '</p>' : '') +
           '<div class="row-actions">' +
           ((wiz.classes.length || f.id) ? '<button type="button" class="btn" data-action="cf-cancel">Cancel</button>' : '') +
@@ -365,7 +372,9 @@
           '<p class="small">' + esc(c.categories.map(function (x) { return x.name + ' ' + x.weight + '%'; }).join(' · ')) + '</p>' +
           (Math.abs(t - 100) >= 0.01 ? '<p class="small" style="color:var(--amber-text)">Weights add to ' + fmtPct(t) + ', so they will be scaled to 100%.</p>' : '') +
           '<p class="small">' + (c.absencesAllowed === null ? 'No absence limit' : plural(c.absencesAllowed, 'absence') + ' allowed') +
-          (c.penaltyNote ? ' · ' + esc(c.penaltyNote) : '') + '</p></div>';
+          (c.penaltyNote ? ' · ' + esc(c.penaltyNote) : '') + '</p>' +
+          (wiz.pending[c.id] && wiz.pending[c.id].length ? '<p class="small"><strong>' + plural(wiz.pending[c.id].length, 'due date') + '</strong> from the syllabus will be added to Assignments.</p>' : '') +
+          '</div>';
       });
       html += '</div><div class="row-actions">' +
         '<button type="button" class="btn" data-action="wiz-back">Back</button>' +
@@ -415,12 +424,20 @@
       absencesAllowed: absNum === null ? null : Math.floor(absNum),
       penaltyNote: f.penaltyNote.trim()
     };
+    var classId = f.id || uid();
     if (f.id) {
       wiz.classes = wiz.classes.map(function (c) {
         return c.id === f.id ? Object.assign({}, c, data) : c;
       });
     } else {
-      wiz.classes.push(Object.assign({ id: uid(), absences: [], goal: null }, data));
+      wiz.classes.push(Object.assign({ id: classId, absences: [], goal: null }, data));
+    }
+    if (f.found) {
+      wiz.pending[classId] = f.found.filter(function (it) {
+        return it.keep && String(it.title).trim() && /^\d{4}-\d{2}-\d{2}$/.test(it.date);
+      }).map(function (it) {
+        return { title: String(it.title).trim(), date: it.date, time: /^\d{2}:\d{2}$/.test(it.time) ? it.time : '23:59', category: it.category };
+      });
     }
     return '';
   }
@@ -428,6 +445,23 @@
   function finishWizard() {
     state.semester = wiz.semester.trim();
     state.classes = wiz.classes;
+    var added = 0;
+    Object.keys(wiz.pending || {}).forEach(function (classId) {
+      var c = findClass(classId);
+      if (!c) return;
+      wiz.pending[classId].forEach(function (it) {
+        state.items.push({
+          id: uid(),
+          title: it.title,
+          classId: classId,
+          due: it.date + 'T' + it.time,
+          category: matchCategory(it.category, c.categories.map(function (x) { return x.name; })),
+          score: null,
+          done: false
+        });
+        added++;
+      });
+    });
     // Items whose class was removed become personal items.
     state.items.forEach(function (it) {
       if (it.classId && !findClass(it.classId)) {
@@ -441,7 +475,8 @@
     wiz = null;
     save();
     showView();
-    toast(editing ? 'Changes saved.' : 'You’re set up. Add your first deadline!');
+    toast(added ? 'Saved. ' + plural(added, 'due date') + ' added from your syllabus.' :
+      editing ? 'Changes saved.' : 'You’re set up. Add your first deadline!');
     var t = $('#qa-title');
     if (t && !editing) t.focus();
   }
@@ -479,7 +514,8 @@
         name: c.name,
         categories: c.categories.map(function (x) { return { name: x.name, weight: x.weight }; }),
         absencesAllowed: c.absencesAllowed === null ? '' : String(c.absencesAllowed),
-        penaltyNote: c.penaltyNote
+        penaltyNote: c.penaltyNote,
+        found: null, importing: false, importError: '', importNote: '', pasteOpen: false, pasteText: ''
       };
       wiz.formError = '';
       renderWizard();
@@ -498,6 +534,7 @@
         okLabel: 'Remove',
         onOk: function () {
           wiz.classes = wiz.classes.filter(function (x) { return x.id !== target.id; });
+          delete wiz.pending[target.id];
           if (wiz.form && wiz.form.id === target.id) wiz.form = null;
           renderWizard();
         }
@@ -516,6 +553,13 @@
       renderWizard();
       return;
     }
+    if (action === 'sy-paste-toggle') { wiz.form.pasteOpen = !wiz.form.pasteOpen; renderWizard(); if (wiz.form.pasteOpen) $('#sy-text').focus(); return; }
+    if (action === 'sy-read-text') {
+      if (wiz.form.pasteText.trim().length < 40) { wiz.form.importError = 'Paste more of the syllabus first.'; renderWizard(); return; }
+      readSyllabus(null, wiz.form.pasteText);
+      return;
+    }
+    if (action === 'sy-clear-found') { wiz.form.found = null; wiz.form.importNote = ''; renderWizard(); return; }
     if (action === 'cf-cancel') { wiz.form = null; wiz.formError = ''; renderWizard(); return; }
     if (action === 'cf-save') {
       var e = saveClassForm();
@@ -534,6 +578,11 @@
     if (!wiz) return;
     if (t.dataset.wiz === 'semester') wiz.semester = t.value;
     if (t.dataset.form && wiz.form) wiz.form[t.dataset.form] = t.value;
+    if (t.id === 'sy-text' && wiz.form) wiz.form.pasteText = t.value;
+    if (t.dataset.found !== undefined && wiz.form && wiz.form.found) {
+      var row = wiz.form.found[+t.dataset.found];
+      if (row) row[t.dataset.key] = t.type === 'checkbox' ? t.checked : t.value;
+    }
     if (t.dataset.cat !== undefined && wiz.form) {
       wiz.form.categories[+t.dataset.cat][t.dataset.key] = t.value;
       var total = weightTotal(wiz.form.categories);
@@ -542,6 +591,163 @@
       out.className = 'weight-total ' + (Math.abs(total - 100) < 0.01 ? 'ok' : 'off');
     }
   });
+
+  $('#setup').addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.id === 'sy-file' && t.files && t.files[0]) readSyllabus(t.files[0], null);
+    if (t.dataset.found !== undefined && t.type === 'checkbox' && wiz && wiz.form && wiz.form.found) {
+      wiz.form.found[+t.dataset.found].keep = t.checked;
+      var count = wiz.form.found.filter(function (x) { return x.keep; }).length;
+      var out = $('#found-count');
+      if (out) out.textContent = plural(count, 'due date') + ' selected';
+    }
+  });
+
+  // ---------------------------------------------------------------- syllabus import (AI, via /api/syllabus)
+
+  var MAX_SYLLABUS_BYTES = 10 * 1024 * 1024;
+
+  function syllabusBoxHtml(f) {
+    if (f.importing) {
+      return '<div class="syllabus-box" aria-live="polite"><p class="sy-status"><span class="spinner" aria-hidden="true"></span>' +
+        'Reading your syllabus… this can take up to a minute.</p></div>';
+    }
+    return '<div class="syllabus-box">' +
+      '<h5>Fill this in from your syllabus</h5>' +
+      '<p class="small">Upload your syllabus and AI fills in the class name, grade weights, absence policy and due dates. You check everything before it’s saved.</p>' +
+      '<div class="sy-actions"><label class="btn btn-primary" for="sy-file">Upload syllabus</label>' +
+      '<input type="file" id="sy-file" class="visually-hidden" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain">' +
+      '<button type="button" class="btn-link" data-action="sy-paste-toggle" aria-expanded="' + (f.pasteOpen ? 'true' : 'false') + '">' +
+      (f.pasteOpen ? 'Hide paste box' : 'Paste text instead') + '</button></div>' +
+      (f.pasteOpen ? '<div class="field" style="margin-top:.75rem"><label for="sy-text">Syllabus text</label>' +
+        '<textarea id="sy-text" rows="6" placeholder="Paste the whole syllabus here">' + esc(f.pasteText) + '</textarea>' +
+        '<div class="row-actions" style="margin-top:.5rem"><button type="button" class="btn btn-primary" data-action="sy-read-text">Read pasted text</button></div></div>' : '') +
+      (f.importError ? '<p class="error" role="alert">' + esc(f.importError) + '</p>' : '') +
+      (f.importNote ? '<p class="sy-note" role="status">' + esc(f.importNote) + '</p>' : '') +
+      '<p class="hint">PDF, Word (.docx) or text. Your syllabus is sent to Cloudflare’s AI to be read and is not stored.</p>' +
+      '</div>';
+  }
+
+  function foundItemsHtml(f) {
+    if (!f.found) return '';
+    var cats = f.categories.map(function (c) { return String(c.name).trim(); }).filter(Boolean);
+    if (!f.found.length) {
+      return '<div class="found"><h5>Due dates from the syllabus</h5><p class="muted small">No dated assignments were found. You can add them later on the Assignments tab.</p></div>';
+    }
+    var kept = f.found.filter(function (x) { return x.keep; }).length;
+    var html = '<div class="found"><div class="found-head"><h5>Due dates from the syllabus</h5>' +
+      '<span class="muted small" id="found-count" aria-live="polite">' + plural(kept, 'due date') + ' selected</span></div>' +
+      '<p class="muted small">Check the dates. Untick anything you don’t want. They’re added to Assignments when you save.</p><ul class="found-list">';
+    f.found.forEach(function (it, i) {
+      var opts = cats.map(function (n) { return '<option' + (n === it.category ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('');
+      html += '<li class="found-row">' +
+        '<label class="check"><input type="checkbox" data-found="' + i + '" data-key="keep"' + (it.keep ? ' checked' : '') + ' aria-label="Keep ' + esc(it.title) + '"></label>' +
+        '<div class="found-fields">' +
+        '<input type="text" data-found="' + i + '" data-key="title" value="' + esc(it.title) + '" aria-label="Title">' +
+        '<div class="found-sub">' +
+        '<input type="date" data-found="' + i + '" data-key="date" value="' + esc(it.date) + '" aria-label="Due date for ' + esc(it.title) + '">' +
+        '<input type="time" data-found="' + i + '" data-key="time" value="' + esc(it.time) + '" aria-label="Due time for ' + esc(it.title) + '">' +
+        (opts ? '<select data-found="' + i + '" data-key="category" aria-label="Category for ' + esc(it.title) + '">' + opts + '</select>' : '') +
+        '</div></div></li>';
+    });
+    return html + '</ul><button type="button" class="btn-link" data-action="sy-clear-found">Discard these due dates</button></div>';
+  }
+
+  // Picks the class category that best matches the name the AI gave.
+  function matchCategory(name, names) {
+    if (!names.length) return name || 'Other';
+    var n = String(name || '').trim().toLowerCase();
+    var exact = names.filter(function (x) { return x.toLowerCase() === n; })[0];
+    if (exact) return exact;
+    var stem = function (s) { return s.toLowerCase().replace(/e?s$/, ''); };
+    var partial = names.filter(function (x) {
+      return n && (stem(x).indexOf(stem(n)) >= 0 || stem(n).indexOf(stem(x)) >= 0);
+    })[0];
+    return partial || names[0];
+  }
+
+  function applyImport(f, c) {
+    var isNew = !f.id;
+    if (c.className && !f.name.trim()) f.name = c.className;
+    if (c.categories && c.categories.length && isNew) {
+      f.categories = c.categories.map(function (x) { return { name: x.name, weight: x.weight }; });
+    }
+    if (c.absencesAllowed !== null && c.absencesAllowed !== undefined && (isNew || String(f.absencesAllowed).trim() === '')) {
+      f.absencesAllowed = String(c.absencesAllowed);
+    }
+    if (c.penaltyNote && (isNew || !f.penaltyNote.trim())) f.penaltyNote = c.penaltyNote;
+
+    var names = f.categories.map(function (x) { return String(x.name).trim(); }).filter(Boolean);
+    var existing = {};
+    if (f.id) {
+      state.items.forEach(function (it) {
+        if (it.classId === f.id) existing[it.title.toLowerCase() + '|' + it.due.slice(0, 10)] = true;
+      });
+    }
+    f.found = (c.items || []).filter(function (it) {
+      return !existing[String(it.title).toLowerCase() + '|' + it.date];
+    }).map(function (it) {
+      return { keep: true, title: it.title, date: it.date, time: it.time || '23:59', category: matchCategory(it.category, names) };
+    }).sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); });
+
+    var parts = [];
+    if (c.categories && c.categories.length) parts.push(c.categories.length + (c.categories.length === 1 ? ' grade category' : ' grade categories'));
+    if (c.absencesAllowed !== null && c.absencesAllowed !== undefined) parts.push('an absence limit');
+    parts.push(plural(f.found.length, 'due date'));
+    f.importNote = 'Found ' + parts.join(', ') + '. Check everything below, then save.';
+    f.importError = '';
+  }
+
+  function readSyllabus(file, text) {
+    var f = wiz && wiz.form;
+    if (!f) return;
+    if (file && file.size > MAX_SYLLABUS_BYTES) {
+      f.importError = 'That file is too big. The limit is 10 MB.';
+      renderWizard();
+      return;
+    }
+    var body = new FormData();
+    if (file) body.append('file', file, file.name);
+    else body.append('text', text);
+    body.append('today', todayKey());
+    body.append('semester', wiz.semester || '');
+
+    f.importing = true;
+    f.importError = '';
+    f.importNote = '';
+    renderWizard();
+
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = setTimeout(function () { if (controller) controller.abort(); }, 120000);
+
+    var finish = function (error, data) {
+      clearTimeout(timer);
+      f.importing = false;
+      if (error) f.importError = error;
+      else applyImport(f, data);
+      if (wiz && wiz.form === f) {
+        renderWizard();
+        var target = error ? $('#sy-file') : $('#cf-name');
+        if (target) target.focus();
+      }
+    };
+
+    fetch('api/syllabus', { method: 'POST', body: body, signal: controller ? controller.signal : undefined })
+      .then(function (res) {
+        return res.json().catch(function () { return null; }).then(function (json) {
+          if (res.ok && json && json.class) return finish(null, json.class);
+          if (!json && (res.status === 404 || res.status === 405 || res.status === 501)) {
+            return finish('Syllabus reading isn’t available on this copy of the site. You can still fill in the class by hand.');
+          }
+          finish((json && json.error) || 'Couldn’t read the syllabus. Please try again, or paste the text instead.');
+        });
+      })
+      .catch(function (err) {
+        finish(err && err.name === 'AbortError'
+          ? 'That took too long. Try again, or paste just the schedule and grading sections.'
+          : 'Couldn’t reach the syllabus reader. Check your connection and try again.');
+      });
+  }
 
   $('#setup').addEventListener('keydown', function (e) {
     if (e.key !== 'Enter' || e.target.tagName === 'TEXTAREA') return;
@@ -1075,7 +1281,7 @@
     if (!el || !app.contains(el)) return;
     var action = el.dataset.action;
 
-    if (action.indexOf('wiz-') === 0 || action.indexOf('cf-') === 0) { onWizardAction(action, el); return; }
+    if (action.indexOf('wiz-') === 0 || action.indexOf('cf-') === 0 || action.indexOf('sy-') === 0) { onWizardAction(action, el); return; }
 
     if (action === 'toggle-done') {
       var it = findItem(el.dataset.id);
@@ -1215,7 +1421,7 @@
   }
 
   function startWizardSilently() {
-    wiz = { step: 1, editing: false, semester: state.semester, classes: [], form: emptyForm(), formError: '', stepError: '' };
+    wiz = { step: 1, editing: false, semester: state.semester, classes: [], form: emptyForm(), formError: '', stepError: '', pending: {} };
   }
 
   // Refresh "due in…" labels every minute while the page is open.

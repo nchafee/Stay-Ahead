@@ -2,20 +2,33 @@
 
 A semester planner and accountability tracker for college students: deadlines, grade goals, absence limits and calendar reminders all in one place.
 
-Stay Ahead is built with plain HTML, CSS and JavaScript (`index.html`, `style.css`, `app.js`). It has no frameworks, no build step and no server. Each visitor's data is saved only in their own browser (localStorage), so nothing is shared between users. To move data to another device, use **Export backup** and **Import backup**.
+## How it's built
 
-## Deploy on GitHub Pages
+- `public/`: the website, in plain HTML, CSS and JavaScript (`index.html`, `style.css`, `app.js`). There are no frameworks and no build step.
+- `src/worker.js`: a small Cloudflare Worker. It serves the website and adds one endpoint, `POST /api/syllabus`, which reads an uploaded syllabus with Cloudflare Workers AI and sends back the class name, grade weights, absence policy and due dates.
+- `wrangler.jsonc`: tells Cloudflare how to deploy the two parts above.
 
-1. Push `index.html`, `style.css`, `app.js` and this README to the `main` branch of your GitHub repository.
-2. On GitHub, open the repository and go to **Settings → Pages**.
-3. Under **Build and deployment**, set **Source** to **Deploy from a branch**.
-4. Choose the **main** branch and the **/ (root)** folder, then click **Save**.
-5. Wait a minute or two, then refresh the page. GitHub shows your site's address at the top, usually `https://<your-username>.github.io/<repository-name>/`.
+Each visitor's data is saved only in their own browser (localStorage), so nothing is shared between users. To move data to another device, use **Export backup** and **Import backup**. Syllabi sent to `/api/syllabus` are read and then discarded. Nothing is stored on the server.
 
-Each time you push to `main`, the site updates within a few minutes.
+## Deploy on Cloudflare Workers (from GitHub)
 
-> GitHub Pages is free for public repositories. For a private repository, you need a paid GitHub plan.
+These steps assume the Worker is already connected to this GitHub repository.
+
+1. **Match the name.** In `wrangler.jsonc`, `"name"` must be exactly your Worker's name in the Cloudflare dashboard (**Workers & Pages**). It's also the first part of your `.workers.dev` address.
+2. **Check the build settings.** In the dashboard, open the Worker and go to **Settings → Build**:
+   - **Build command:** leave empty.
+   - **Deploy command:** `npx wrangler deploy`
+   - **Root directory:** `/`
+3. **Push to `main`.** Cloudflare deploys automatically. The Workers AI connection (`"ai": { "binding": "AI" }`) is set in `wrangler.jsonc`, so there's nothing to click.
+4. **Test it.** On the live site, go to setup, choose **Add a class**, then **Upload syllabus**.
+
+### Free usage
+
+Workers AI includes a free daily allowance that resets every day. You can see how much has been used in the Cloudflare dashboard under **AI → Workers AI**. On the free Workers plan, syllabus reading stops working for the rest of the day once the allowance is used up. Everything else on the site keeps working.
+
+To change the AI model, edit `MODEL` at the top of `src/worker.js`.
 
 ## Try it locally
 
-Open `index.html` in any browser. Nothing needs to be installed.
+- **Website only:** open `public/index.html` in a browser. Syllabus upload won't work this way, but everything else will.
+- **With syllabus reading:** run `npx wrangler dev`. It needs a Cloudflare login, because the AI runs on Cloudflare.

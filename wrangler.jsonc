@@ -1,0 +1,24 @@
+{
+  // "name" must match your Worker's name in the Cloudflare dashboard.
+  "name": "stay-ahead",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "observability": {
+    "enabled": true
+  },
+  // Previews (non-production branch builds) don't inherit bindings from the
+  // top level, so the Workers AI binding the API route uses is declared again.
+  "previews": {
+    "ai": {
+      "binding": "AI"
+    }
+  }
+}
