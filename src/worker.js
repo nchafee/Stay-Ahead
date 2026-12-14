@@ -126,7 +126,8 @@ async function handleSyllabus(request, env, url) {
     '- absencesAllowed: how many absences are allowed before a penalty, as a whole number. Use null if the syllabus does not state a number.',
     '- penaltyNote: one or two short sentences on what happens when the absence limit is passed. Use "" if not stated.',
     '- items: every assignment, quiz, exam, project, paper or other graded deadline that has a specific date. Use the date in YYYY-MM-DD form. Choose the year so the date falls in this semester (near today). time is 24-hour HH:MM if a due time is stated, otherwise null. category must be exactly one of the category names you returned (pick the closest); use "Other" only if there are no categories.',
-    '- Do not include class meetings, readings, holidays or topics unless they are graded deadlines. Do not invent anything that is not in the syllabus.',
+    '- Course schedules are often tables with a date on each row and columns such as Quiz, Exam, Assignment, Due or Homework. Every entry in one of those columns is a graded item on that row\'s date: for example a Quiz column entry "Chapter 2" on 8-Sep becomes "Quiz: Chapter 2", and "CA-1" in an assignment column on 3-Sep becomes an item due that day. Use a legend or key in the syllabus to spell out codes, e.g. "CA-1 (Conceptual Assignment)". Dates written like "3-Sep" or "9/3" have no year: add one as described above.',
+    '- Do not include class meetings, readings, holidays, labs or lecture topics unless they are graded deadlines. Do not invent anything that is not in the syllabus.',
     'Respond with JSON only.'
   ].join('\n');
 
@@ -156,8 +157,10 @@ async function readImages(env, images) {
   if (images.length > MAX_IMAGES) return { error: 'That’s too much to read at once. Try fewer photos.', status: 413 };
   const content = [{
     type: 'text',
-    text: (images.length > 1 ? `These ${images.length} images are pages or pieces of one course syllabus, in order from top to bottom (pieces may overlap a little; don't repeat overlapping lines). ` : 'This image is a course syllabus. ') +
-      'Transcribe all of the text exactly as written, top to bottom. Keep tables as rows, with cells separated by " | ". ' +
+    text: (images.length > 1 ? `These ${images.length} images are pages or pieces of one course syllabus, in order from top to bottom (pieces may overlap a little; don't repeat overlapping lines). ` : 'This image is a course syllabus or class schedule. ') +
+      'Transcribe all of the text exactly as written, top to bottom, including headings, legends and keys. ' +
+      'For tables: first write the header row, then write every row on its own line as "Header: value | Header: value", ' +
+      'including only the cells that have text. If a cell such as a week number spans several rows, repeat it on each row. ' +
       'Include every date, time, percentage and number. Do not summarize, explain or add anything. ' +
       'If there is no readable syllabus text, reply with only: NO_TEXT'
   }];
