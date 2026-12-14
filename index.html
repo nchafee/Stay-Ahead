@@ -2,84 +2,117 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Stay Ahead: a semester planner and accountability tracker for college students.">
+  <meta name="theme-color" content="#14213d">
   <title>Stay Ahead</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      color: #1f2933;
-      background: #f7f9fb;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      line-height: 1.6;
-    }
-    header {
-      background: #ffffff;
-      border-bottom: 1px solid #e4e7eb;
-      padding: 1rem 2rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    header .logo { font-weight: 700; font-size: 1.25rem; }
-    nav a {
-      color: #3e4c59;
-      text-decoration: none;
-      margin-left: 1.5rem;
-    }
-    nav a:hover { color: #2563eb; }
-    main {
-      flex: 1;
-      max-width: 48rem;
-      margin: 0 auto;
-      padding: 5rem 2rem;
-      text-align: center;
-    }
-    h1 { font-size: 2.75rem; line-height: 1.2; margin-bottom: 1rem; }
-    p.lead { font-size: 1.2rem; color: #52606d; margin-bottom: 2rem; }
-    .button {
-      display: inline-block;
-      background: #2563eb;
-      color: #ffffff;
-      padding: 0.75rem 1.75rem;
-      border-radius: 0.5rem;
-      text-decoration: none;
-      font-weight: 600;
-    }
-    .button:hover { background: #1d4ed8; }
-    footer {
-      background: #1f2933;
-      color: #cbd2d9;
-      text-align: center;
-      padding: 1.5rem 2rem;
-      font-size: 0.9rem;
-    }
-  </style>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <div class="logo">Stay Ahead</div>
-    <nav>
-      <a href="#">Home</a>
-      <a href="#about">About</a>
-      <a href="#contact">Contact</a>
-    </nav>
+
+  <!-- 1. THE PROBLEM -->
+  <header class="hero" id="problem">
+    <div class="wrap">
+      <h1 class="site-name">Stay Ahead</h1>
+      <div class="problem-lines">
+        <p><strong>The problem:</strong> Students who have multiple commitments can spend a lot of time setting up ways to keep themselves accountable.</p>
+        <p><strong>How I found it:</strong> I have noticed that both I and some of my fellow student employee coworkers had lost track of a requirement that we were supposed to fulfill that was on our working agreement we had signed last May. It had been completely wiped from our memory so when it was brought to our attention we had not even a clue what it was.</p>
+        <p><strong>What "fixed" looks like:</strong> A cohesive site that provides students with a universal calendar to help with scheduling and reminders, a way to see grades and how they are fulfilling the attendance requirements. Being able to have a universal way to set reminders to where it's quick and easy.</p>
+      </div>
+    </div>
   </header>
 
   <main>
-    <h1>Welcome to Stay Ahead</h1>
-    <p class="lead">Plan smarter, move faster, and always stay one step ahead.</p>
-    <a class="button" href="#about">Get started</a>
+    <!-- 2. THE SOLUTION -->
+    <section class="solution" id="solution" aria-labelledby="solution-title">
+      <div class="wrap">
+        <h2 id="solution-title">The solution</h2>
+
+        <div id="app" class="app">
+          <div id="storage-warning" class="banner banner-warn" hidden>
+            Your browser is blocking saved data, so anything you enter will be lost when you close this page.
+            Use <strong>Export backup</strong> to keep a copy.
+          </div>
+
+          <!-- First-time setup wizard (rendered by app.js) -->
+          <div id="setup" hidden></div>
+
+          <!-- Main tool (rendered by app.js) -->
+          <div id="tool" hidden>
+            <div class="tool-head">
+              <div>
+                <p class="eyebrow">Semester</p>
+                <p class="semester-name" id="semester-name"></p>
+              </div>
+            </div>
+
+            <div class="tabs" role="tablist" aria-label="Stay Ahead sections">
+              <button class="tab" role="tab" id="tab-assignments" aria-controls="panel-assignments" aria-selected="true" data-tab="assignments">Assignments</button>
+              <button class="tab" role="tab" id="tab-grades" aria-controls="panel-grades" aria-selected="false" tabindex="-1" data-tab="grades">Grade Goal</button>
+              <button class="tab" role="tab" id="tab-absences" aria-controls="panel-absences" aria-selected="false" tabindex="-1" data-tab="absences">Absences</button>
+              <button class="tab" role="tab" id="tab-calendar" aria-controls="panel-calendar" aria-selected="false" tabindex="-1" data-tab="calendar">Calendar</button>
+            </div>
+
+            <div class="panel" role="tabpanel" id="panel-assignments" aria-labelledby="tab-assignments" tabindex="0"></div>
+            <div class="panel" role="tabpanel" id="panel-grades" aria-labelledby="tab-grades" tabindex="0" hidden></div>
+            <div class="panel" role="tabpanel" id="panel-absences" aria-labelledby="tab-absences" tabindex="0" hidden></div>
+            <div class="panel" role="tabpanel" id="panel-calendar" aria-labelledby="tab-calendar" tabindex="0" hidden></div>
+
+            <div class="toolbar">
+              <h3 class="toolbar-title">Your data</h3>
+              <p class="muted small">Everything is saved only in this browser on this device. Nothing is shared.</p>
+              <div class="toolbar-buttons">
+                <button type="button" class="btn" data-action="edit-classes">Edit classes</button>
+                <button type="button" class="btn" data-action="export-backup">Export backup</button>
+                <button type="button" class="btn" data-action="import-backup">Import backup</button>
+                <button type="button" class="btn btn-danger-outline" data-action="new-semester">New semester</button>
+              </div>
+              <input type="file" id="import-file" accept="application/json,.json" hidden>
+            </div>
+          </div>
+
+          <!-- In-page confirmation (no browser alert/confirm) -->
+          <div id="modal" class="modal" hidden>
+            <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-msg">
+              <h3 id="modal-title"></h3>
+              <p id="modal-msg"></p>
+              <div class="modal-actions">
+                <button type="button" class="btn" id="modal-cancel">Cancel</button>
+                <button type="button" class="btn btn-danger" id="modal-ok">OK</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="toast" class="toast" role="status" aria-live="polite" hidden>
+            <span id="toast-msg"></span>
+            <button type="button" class="toast-action" id="toast-action" hidden>Undo</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. DID IT WORK? -->
+    <section class="results" id="did-it-work" aria-labelledby="results-title">
+      <div class="wrap">
+        <h2 id="results-title">Did it work?</h2>
+
+        <h3>How it was used, and by whom:</h3>
+        <div class="placeholder"><!-- Write your answer here --></div>
+
+        <h3>Did it fix the problem? How do you know:</h3>
+        <div class="placeholder"><!-- Write your answer here --></div>
+
+        <h3>What you changed after testing:</h3>
+        <div class="placeholder"><!-- Write your answer here --></div>
+      </div>
+    </section>
   </main>
 
-  <footer>
-    &copy; <span id="year">2026</span> Bee Chafee
+  <!-- 4. FOOTER -->
+  <footer class="site-footer">
+    <div class="wrap">Bee Chafee</div>
   </footer>
 
-  <script>
-    document.getElementById("year").textContent = new Date().getFullYear();
-  </script>
+  <script src="app.js"></script>
 </body>
 </html>
