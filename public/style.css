@@ -626,7 +626,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--navy); outline: 
 .syllabus-box .hint { margin: 0.6rem 0 0; }
 .sy-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .sy-actions label.btn { margin: 0; font-size: 1rem; }
-.sy-actions:focus-within label.btn { outline: 3px solid var(--red); outline-offset: 2px; }
+.sy-actions input:focus + label.btn { outline: 3px solid var(--red); outline-offset: 2px; }
 .sy-status { display: flex; align-items: center; gap: 0.6rem; font-weight: 600; margin: 0; }
 .sy-note { color: var(--green-text); font-weight: 600; }
 .spinner {

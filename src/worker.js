@@ -1,9 +1,15 @@
 // Stay Ahead: Cloudflare Worker.
 // Serves the site from /public, and adds one endpoint, POST /api/syllabus,
-// which reads a syllabus with Workers AI and returns the class details as JSON.
+// which reads a syllabus (file, pasted text or photos) with Workers AI and returns
+// the class details as JSON.
 // Nothing sent here is stored.
 
 const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+// Vision model that reads the text out of syllabus photos and screenshots.
+const VISION_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const MAX_IMAGES = 6;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;   // per photo, after the browser shrinks it
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_TEXT_CHARS = 45000;              // keeps the prompt inside the model's context window
 
@@ -79,8 +85,14 @@ async function handleSyllabus(request, env, url) {
   const semester = String(form.get('semester') || '').slice(0, 80);
   let text = String(form.get('text') || '').trim();
   const file = form.get('file');
+  const images = form.getAll('image').filter(isFile);
+  if (isFile(file) && isImage(file)) images.unshift(file);
 
-  if (!text && file && typeof file === 'object' && 'arrayBuffer' in file) {
+  if (!text && images.length) {
+    const read = await readImages(env, images);
+    if (read.error) return json({ error: read.error }, read.status);
+    text = read.text;
+  } else if (!text && file && typeof file === 'object' && 'arrayBuffer' in file) {
     if (file.size > MAX_UPLOAD_BYTES) return json({ error: 'That file is too big. The limit is 10 MB.' }, 413);
     const name = file.name || 'syllabus';
     if (/\.(txt|md)$/i.test(name) || (file.type || '').startsWith('text/')) {
@@ -95,7 +107,9 @@ async function handleSyllabus(request, env, url) {
   }
 
   if (text.replace(/[\s#*|\-_]/g, '').length < 40) {
-    return json({ error: 'No readable text was found. If this is a scanned PDF, paste the syllabus text instead.' }, 422);
+    return json({ error: images.length
+      ? 'Couldn’t make out the syllabus in that photo. Try a sharper, well-lit photo taken straight on, or paste the text instead.'
+      : 'No readable text was found. If this is a scanned PDF, take a screenshot or photo of it and use Upload photo instead.' }, 422);
   }
   if (text.length > MAX_TEXT_CHARS) text = text.slice(0, MAX_TEXT_CHARS);
 
@@ -131,6 +145,53 @@ async function handleSyllabus(request, env, url) {
     }
   }
   return json({ class: clean(data) });
+}
+
+// Reads the text out of syllabus photos with a vision model, in page order.
+async function readImages(env, images) {
+  if (images.length > MAX_IMAGES) return { error: `Send up to ${MAX_IMAGES} photos at a time.`, status: 413 };
+  const content = [{
+    type: 'text',
+    text: (images.length > 1 ? `These ${images.length} photos are pages of one course syllabus, in order. ` : 'This photo is a course syllabus. ') +
+      'Transcribe all of the text exactly as written, top to bottom. Keep tables as rows, with cells separated by " | ". ' +
+      'Include every date, time, percentage and number. Do not summarize, explain or add anything. ' +
+      'If there is no readable syllabus text, reply with only: NO_TEXT'
+  }];
+  for (const img of images) {
+    const type = (img.type || '').toLowerCase();
+    if (!IMAGE_TYPES.includes(type)) {
+      return { error: 'That photo format can’t be read. Use a JPG or PNG (on iPhone, a screenshot of the photo works).', status: 415 };
+    }
+    if (img.size > MAX_IMAGE_BYTES) return { error: 'That photo is too big. The limit is 5 MB per photo.', status: 413 };
+    content.push({ type: 'image_url', image_url: { url: `data:${type};base64,${toBase64(await img.arrayBuffer())}` } });
+  }
+
+  const result = await env.AI.run(VISION_MODEL, {
+    messages: [{ role: 'user', content }],
+    chat_template_kwargs: { enable_thinking: false },
+    max_tokens: 8192,
+    temperature: 0
+  });
+  const out = result && (result.choices && result.choices[0] && result.choices[0].message
+    ? result.choices[0].message.content
+    : result.response);
+  const text = typeof out === 'string' ? out.trim() : '';
+  return { text: /^NO_TEXT\b/.test(text) ? '' : text };
+}
+
+function isFile(v) {
+  return v && typeof v === 'object' && 'arrayBuffer' in v;
+}
+
+function isImage(f) {
+  return /^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || '');
+}
+
+function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
 
 // Keep only well-formed fields, so the browser never has to trust the model's output.
