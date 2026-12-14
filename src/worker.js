@@ -1,0 +1,181 @@
+// Stay Ahead: Cloudflare Worker.
+// Serves the site from /public, and adds one endpoint, POST /api/syllabus,
+// which reads a syllabus with Workers AI and returns the class details as JSON.
+// Nothing sent here is stored.
+
+const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_TEXT_CHARS = 45000;              // keeps the prompt inside the model's context window
+
+const SCHEMA = {
+  type: 'object',
+  properties: {
+    className: { type: 'string' },
+    categories: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { name: { type: 'string' }, weight: { type: 'number' } },
+        required: ['name', 'weight']
+      }
+    },
+    absencesAllowed: { type: ['integer', 'null'] },
+    penaltyNote: { type: 'string' },
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          category: { type: 'string' },
+          date: { type: 'string' },
+          time: { type: ['string', 'null'] }
+        },
+        required: ['title', 'category', 'date']
+      }
+    }
+  },
+  required: ['className', 'categories', 'absencesAllowed', 'penaltyNote', 'items']
+};
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/syllabus') {
+      try {
+        return await handleSyllabus(request, env, url);
+      } catch (err) {
+        console.error('syllabus error', err && err.stack || err);
+        return json({ error: 'Something went wrong reading the syllabus. Please try again.' }, 500);
+      }
+    }
+    if (url.pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);
+    return env.ASSETS.fetch(request);
+  }
+};
+
+async function handleSyllabus(request, env, url) {
+  if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
+
+  // Only accept requests from this site's own pages.
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== url.origin) return json({ error: 'Not allowed.' }, 403);
+
+  if (!env.AI) {
+    return json({ error: 'Syllabus reading is not set up yet: the Workers AI binding is missing.' }, 503);
+  }
+
+  const length = Number(request.headers.get('Content-Length') || 0);
+  if (length > MAX_UPLOAD_BYTES) return json({ error: 'That file is too big. The limit is 10 MB.' }, 413);
+
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return json({ error: 'Send the syllabus as a file or as text.' }, 400);
+  }
+
+  const today = isDate(form.get('today')) ? form.get('today') : new Date().toISOString().slice(0, 10);
+  const semester = String(form.get('semester') || '').slice(0, 80);
+  let text = String(form.get('text') || '').trim();
+  const file = form.get('file');
+
+  if (!text && file && typeof file === 'object' && 'arrayBuffer' in file) {
+    if (file.size > MAX_UPLOAD_BYTES) return json({ error: 'That file is too big. The limit is 10 MB.' }, 413);
+    const name = file.name || 'syllabus';
+    if (/\.(txt|md)$/i.test(name) || (file.type || '').startsWith('text/')) {
+      text = (await file.text()).trim();
+    } else {
+      const converted = await env.AI.toMarkdown({ name, blob: new Blob([await file.arrayBuffer()], { type: file.type || undefined }) });
+      if (!converted || converted.format === 'error') {
+        return json({ error: 'Couldn’t read that file. Try a PDF or Word (.docx) file, or paste the text instead.' }, 422);
+      }
+      text = String(converted.data || '').trim();
+    }
+  }
+
+  if (text.replace(/[\s#*|\-_]/g, '').length < 40) {
+    return json({ error: 'No readable text was found. If this is a scanned PDF, paste the syllabus text instead.' }, 422);
+  }
+  if (text.length > MAX_TEXT_CHARS) text = text.slice(0, MAX_TEXT_CHARS);
+
+  const system = [
+    'You extract structured data from a college course syllabus for a student planner.',
+    `Today is ${today}.` + (semester ? ` The semester is "${semester}".` : ''),
+    'Rules:',
+    '- className: the course code and/or short title, e.g. "BIO 101" or "BIO 101: Intro to Biology".',
+    '- categories: the graded components and their percentage of the final grade, e.g. Homework 20, Exams 50. Use the syllabus\'s own names. Weights are numbers (20 means 20%). If the syllabus gives points instead of percents, convert to percents of the total. If no grading breakdown is given, return an empty list.',
+    '- absencesAllowed: how many absences are allowed before a penalty, as a whole number. Use null if the syllabus does not state a number.',
+    '- penaltyNote: one or two short sentences on what happens when the absence limit is passed. Use "" if not stated.',
+    '- items: every assignment, quiz, exam, project, paper or other graded deadline that has a specific date. Use the date in YYYY-MM-DD form. Choose the year so the date falls in this semester (near today). time is 24-hour HH:MM if a due time is stated, otherwise null. category must be exactly one of the category names you returned (pick the closest); use "Other" only if there are no categories.',
+    '- Do not include class meetings, readings, holidays or topics unless they are graded deadlines. Do not invent anything that is not in the syllabus.',
+    'Respond with JSON only.'
+  ].join('\n');
+
+  const result = await env.AI.run(MODEL, {
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: 'Syllabus:\n\n' + text }
+    ],
+    response_format: { type: 'json_schema', json_schema: SCHEMA },
+    max_tokens: 4096,
+    temperature: 0
+  });
+
+  let data = result && result.response;
+  if (typeof data === 'string') {
+    try {
+      data = JSON.parse(data.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+    } catch {
+      return json({ error: 'The AI’s answer couldn’t be read. Please try again, or paste the text instead.' }, 502);
+    }
+  }
+  return json({ class: clean(data) });
+}
+
+// Keep only well-formed fields, so the browser never has to trust the model's output.
+function clean(d) {
+  const out = { className: '', categories: [], absencesAllowed: null, penaltyNote: '', items: [] };
+  if (!d || typeof d !== 'object') return out;
+  out.className = str(d.className, 80);
+  const seen = new Set();
+  for (const c of Array.isArray(d.categories) ? d.categories : []) {
+    const name = str(c && c.name, 40);
+    const weight = Number(c && c.weight);
+    if (!name || !isFinite(weight) || weight < 0 || weight > 1000 || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    out.categories.push({ name, weight: Math.round(weight * 100) / 100 });
+    if (out.categories.length >= 20) break;
+  }
+  const abs = Number(d.absencesAllowed);
+  if (d.absencesAllowed !== null && d.absencesAllowed !== '' && isFinite(abs) && abs >= 0 && abs < 100) {
+    out.absencesAllowed = Math.floor(abs);
+  }
+  out.penaltyNote = str(d.penaltyNote, 300);
+  for (const it of Array.isArray(d.items) ? d.items : []) {
+    const title = str(it && it.title, 120);
+    const date = str(it && it.date, 10);
+    if (!title || !isDate(date)) continue;
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(str(it.time, 5)) ? str(it.time, 5) : null;
+    out.items.push({ title, category: str(it.category, 40), date, time });
+    if (out.items.length >= 150) break;
+  }
+  return out;
+}
+
+function str(v, max) {
+  return typeof v === 'string' ? v.trim().slice(0, max) : '';
+}
+
+function isDate(v) {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(v + 'T00:00:00Z');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === v;
+}
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+  });
+}
