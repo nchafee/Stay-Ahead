@@ -1,9 +1,16 @@
 // Stay Ahead: Cloudflare Worker.
 // Serves the site from /public, and adds one endpoint, POST /api/syllabus,
-// which reads a syllabus with Workers AI and returns the class details as JSON.
+// which reads a syllabus (file, pasted text or photos) with Workers AI and returns
+// the class details as JSON.
 // Nothing sent here is stored.
 
 const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+// Vision model that reads the text out of syllabus photos and screenshots.
+const VISION_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const VISION_FALLBACK_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct'; // tried if the first model reads nothing
+const MAX_IMAGES = 12;  // photo pieces; a long screenshot is cut into several in the browser
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;   // per photo, after the browser shrinks it
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_TEXT_CHARS = 45000;              // keeps the prompt inside the model's context window
 
@@ -79,8 +86,16 @@ async function handleSyllabus(request, env, url) {
   const semester = String(form.get('semester') || '').slice(0, 80);
   let text = String(form.get('text') || '').trim();
   const file = form.get('file');
+  const images = form.getAll('image').filter(isFile);
+  let photoText = null; // what was read from photos, sent back so the student can see and fix it
+  if (isFile(file) && isImage(file)) images.unshift(file);
 
-  if (!text && file && typeof file === 'object' && 'arrayBuffer' in file) {
+  if (!text && images.length) {
+    const read = await readImages(env, images);
+    if (read.error) return json({ error: read.error }, read.status);
+    text = read.text;
+    photoText = text.slice(0, 20000);
+  } else if (!text && file && typeof file === 'object' && 'arrayBuffer' in file) {
     if (file.size > MAX_UPLOAD_BYTES) return json({ error: 'That file is too big. The limit is 10 MB.' }, 413);
     const name = file.name || 'syllabus';
     if (/\.(txt|md)$/i.test(name) || (file.type || '').startsWith('text/')) {
@@ -95,7 +110,10 @@ async function handleSyllabus(request, env, url) {
   }
 
   if (text.replace(/[\s#*|\-_]/g, '').length < 40) {
-    return json({ error: 'No readable text was found. If this is a scanned PDF, paste the syllabus text instead.' }, 422);
+    return json({ error: images.length
+      ? 'Couldn’t make out the syllabus in that photo. Try a sharper, well-lit photo taken straight on, or paste the text instead.'
+      : 'No readable text was found. If this is a scanned PDF, take a screenshot or photo of it and use Upload photo instead.',
+      photoText }, 422);
   }
   if (text.length > MAX_TEXT_CHARS) text = text.slice(0, MAX_TEXT_CHARS);
 
@@ -108,7 +126,8 @@ async function handleSyllabus(request, env, url) {
     '- absencesAllowed: how many absences are allowed before a penalty, as a whole number. Use null if the syllabus does not state a number.',
     '- penaltyNote: one or two short sentences on what happens when the absence limit is passed. Use "" if not stated.',
     '- items: every assignment, quiz, exam, project, paper or other graded deadline that has a specific date. Use the date in YYYY-MM-DD form. Choose the year so the date falls in this semester (near today). time is 24-hour HH:MM if a due time is stated, otherwise null. category must be exactly one of the category names you returned (pick the closest); use "Other" only if there are no categories.',
-    '- Do not include class meetings, readings, holidays or topics unless they are graded deadlines. Do not invent anything that is not in the syllabus.',
+    '- Course schedules are often tables with a date on each row and columns such as Quiz, Exam, Assignment, Due or Homework. Every entry in one of those columns is a graded item on that row\'s date: for example a Quiz column entry "Chapter 2" on 8-Sep becomes "Quiz: Chapter 2", and "CA-1" in an assignment column on 3-Sep becomes an item due that day. Use a legend or key in the syllabus to spell out codes, e.g. "CA-1 (Conceptual Assignment)". Dates written like "3-Sep" or "9/3" have no year: add one as described above.',
+    '- Do not include class meetings, readings, holidays, labs or lecture topics unless they are graded deadlines. Do not invent anything that is not in the syllabus.',
     'Respond with JSON only.'
   ].join('\n');
 
@@ -130,7 +149,70 @@ async function handleSyllabus(request, env, url) {
       return json({ error: 'The AI’s answer couldn’t be read. Please try again, or paste the text instead.' }, 502);
     }
   }
-  return json({ class: clean(data) });
+  return json({ class: clean(data), photoText });
+}
+
+// Reads the text out of syllabus photos with a vision model, in page order.
+async function readImages(env, images) {
+  if (images.length > MAX_IMAGES) return { error: 'That’s too much to read at once. Try fewer photos.', status: 413 };
+  const content = [{
+    type: 'text',
+    text: (images.length > 1 ? `These ${images.length} images are pages or pieces of one course syllabus, in order from top to bottom (pieces may overlap a little; don't repeat overlapping lines). ` : 'This image is a course syllabus or class schedule. ') +
+      'Transcribe all of the text exactly as written, top to bottom, including headings, legends and keys. ' +
+      'For tables: first write the header row, then write every row on its own line as "Header: value | Header: value", ' +
+      'including only the cells that have text. If a cell such as a week number spans several rows, repeat it on each row. ' +
+      'Include every date, time, percentage and number. Do not summarize, explain or add anything. ' +
+      'If there is no readable syllabus text, reply with only: NO_TEXT'
+  }];
+  for (const img of images) {
+    const type = (img.type || '').toLowerCase();
+    if (!IMAGE_TYPES.includes(type)) {
+      return { error: 'That photo format can’t be read. Use a JPG or PNG (on iPhone, a screenshot of the photo works).', status: 415 };
+    }
+    if (img.size > MAX_IMAGE_BYTES) return { error: 'That photo is too big. The limit is 5 MB per photo.', status: 413 };
+    content.push({ type: 'image_url', image_url: { url: `data:${type};base64,${toBase64(await img.arrayBuffer())}` } });
+  }
+
+  let text = '';
+  for (const model of [VISION_MODEL, VISION_FALLBACK_MODEL]) {
+    try {
+      const input = { messages: [{ role: 'user', content }], max_tokens: 8192, temperature: 0 };
+      if (model === VISION_MODEL) input.chat_template_kwargs = { enable_thinking: false };
+      text = modelText(await env.AI.run(model, input));
+      console.log('photo read', model, 'chars', text.length);
+    } catch (err) {
+      console.error('photo read failed', model, err && err.message || err);
+      text = '';
+    }
+    if (/^NO_TEXT\b/.test(text)) text = '';
+    if (text.replace(/[\s#*|\-_]/g, '').length >= 40) break;
+  }
+  return { text };
+}
+
+// Pulls the reply text out of the shapes Workers AI models return.
+function modelText(result) {
+  if (!result) return '';
+  if (typeof result === 'string') return result.trim();
+  const msg = result.choices && result.choices[0] && result.choices[0].message;
+  let out = msg ? (msg.content || msg.reasoning_content || '') : result.response;
+  if (Array.isArray(out)) out = out.map(p => (p && (p.text || p.content)) || '').join('\n');
+  return typeof out === 'string' ? out.trim() : '';
+}
+
+function isFile(v) {
+  return v && typeof v === 'object' && 'arrayBuffer' in v;
+}
+
+function isImage(f) {
+  return /^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || '');
+}
+
+function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
 
 // Keep only well-formed fields, so the browser never has to trust the model's output.
