@@ -611,7 +611,9 @@
 
   var MAX_SYLLABUS_BYTES = 10 * 1024 * 1024;
   var MAX_PHOTOS = 6;
-  var PHOTO_MAX_SIDE = 2000;   // pixels; plenty for reading text, and keeps uploads small
+  var PHOTO_MAX_WIDTH = 1600;  // pixels; plenty for reading text, and keeps uploads small
+  var PHOTO_PIECE_HEIGHT = 2000; // long screenshots are cut into pieces this tall, so text stays big enough to read
+  var MAX_PHOTO_PIECES = 12;    // must match MAX_IMAGES in src/worker.js
 
   function syllabusBoxHtml(f) {
     if (f.importing) {
@@ -730,8 +732,14 @@
     f.importError = '';
     f.importNote = '';
     renderWizard();
-    Promise.all(files.map(photoToJpeg)).then(function (blobs) {
+    Promise.all(files.map(photoToJpegs)).then(function (lists) {
+      var blobs = [].concat.apply([], lists);
       f.importing = false;
+      if (blobs.length > MAX_PHOTO_PIECES) {
+        f.importError = 'That’s too much to read at once. Try fewer photos, or split a very long screenshot into a few shorter ones.';
+        if (wiz && wiz.form === f) renderWizard();
+        return;
+      }
       readSyllabus(null, null, blobs);
     }, function () {
       f.importing = false;
@@ -740,22 +748,35 @@
     });
   }
 
-  function photoToJpeg(file) {
+  // Returns one or more JPGs: a normal photo stays one picture; a long screenshot is cut
+  // into overlapping pieces from top to bottom, so shrinking it doesn't make the text too small.
+  function photoToJpegs(file) {
     return new Promise(function (resolve, reject) {
       var url = URL.createObjectURL(file);
       var img = new Image();
       img.onload = function () {
         try {
-          var scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
-          var canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-          canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-          var ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#fff';   // transparent screenshots become white, not black
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          var w = img.naturalWidth, h = img.naturalHeight;
+          var scale = Math.min(1, PHOTO_MAX_WIDTH / w);
+          var outW = Math.max(1, Math.round(w * scale));
+          var outH = Math.max(1, Math.round(h * scale));
+          var overlap = 120;
+          var tops = [0];
+          while (tops[tops.length - 1] + PHOTO_PIECE_HEIGHT < outH) tops.push(tops[tops.length - 1] + PHOTO_PIECE_HEIGHT - overlap);
           URL.revokeObjectURL(url);
-          canvas.toBlob(function (blob) { blob ? resolve(blob) : reject(new Error('encode')); }, 'image/jpeg', 0.88);
+          Promise.all(tops.map(function (top) {
+            var pieceH = Math.min(PHOTO_PIECE_HEIGHT, outH - top);
+            var canvas = document.createElement('canvas');
+            canvas.width = outW;
+            canvas.height = pieceH;
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#fff';   // transparent screenshots become white, not black
+            ctx.fillRect(0, 0, outW, pieceH);
+            ctx.drawImage(img, 0, top / scale, w, pieceH / scale, 0, 0, outW, pieceH);
+            return new Promise(function (res, rej) {
+              canvas.toBlob(function (blob) { blob ? res(blob) : rej(new Error('encode')); }, 'image/jpeg', 0.88);
+            });
+          })).then(resolve, reject);
         } catch (e) { URL.revokeObjectURL(url); reject(e); }
       };
       img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('decode')); };
@@ -786,11 +807,18 @@
     var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timer = setTimeout(function () { if (controller) controller.abort(); }, 120000);
 
-    var finish = function (error, data) {
+    var finish = function (error, data, photoText) {
       clearTimeout(timer);
       f.importing = false;
       if (error) f.importError = error;
       else applyImport(f, data);
+      if (photos && photoText) {
+        // Show what was read from the photo, so it can be checked, fixed and read again.
+        f.pasteText = photoText;
+        f.pasteOpen = true;
+        f.importNote = (f.importNote ? f.importNote + ' ' : '') +
+          'The text read from your photo is in the box below. If something is missing or wrong, fix it there and tap Read pasted text.';
+      }
       if (wiz && wiz.form === f) {
         renderWizard();
         var target = error ? $(photos ? '#sy-photo' : '#sy-file') : $('#cf-name');
@@ -801,11 +829,11 @@
     fetch('api/syllabus', { method: 'POST', body: body, signal: controller ? controller.signal : undefined })
       .then(function (res) {
         return res.json().catch(function () { return null; }).then(function (json) {
-          if (res.ok && json && json.class) return finish(null, json.class);
+          if (res.ok && json && json.class) return finish(null, json.class, json.photoText);
           if (!json && (res.status === 404 || res.status === 405 || res.status === 501)) {
             return finish('Syllabus reading isn’t available on this copy of the site. You can still fill in the class by hand.');
           }
-          finish((json && json.error) || 'Couldn’t read the syllabus. Please try again, or paste the text instead.');
+          finish((json && json.error) || 'Couldn’t read the syllabus. Please try again, or paste the text instead.', null, json && json.photoText);
         });
       })
       .catch(function (err) {

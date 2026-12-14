@@ -7,7 +7,8 @@
 const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 // Vision model that reads the text out of syllabus photos and screenshots.
 const VISION_MODEL = '@cf/google/gemma-4-26b-a4b-it';
-const MAX_IMAGES = 6;
+const VISION_FALLBACK_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct'; // tried if the first model reads nothing
+const MAX_IMAGES = 12;  // photo pieces; a long screenshot is cut into several in the browser
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;   // per photo, after the browser shrinks it
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -86,12 +87,14 @@ async function handleSyllabus(request, env, url) {
   let text = String(form.get('text') || '').trim();
   const file = form.get('file');
   const images = form.getAll('image').filter(isFile);
+  let photoText = null; // what was read from photos, sent back so the student can see and fix it
   if (isFile(file) && isImage(file)) images.unshift(file);
 
   if (!text && images.length) {
     const read = await readImages(env, images);
     if (read.error) return json({ error: read.error }, read.status);
     text = read.text;
+    photoText = text.slice(0, 20000);
   } else if (!text && file && typeof file === 'object' && 'arrayBuffer' in file) {
     if (file.size > MAX_UPLOAD_BYTES) return json({ error: 'That file is too big. The limit is 10 MB.' }, 413);
     const name = file.name || 'syllabus';
@@ -109,7 +112,8 @@ async function handleSyllabus(request, env, url) {
   if (text.replace(/[\s#*|\-_]/g, '').length < 40) {
     return json({ error: images.length
       ? 'Couldn’t make out the syllabus in that photo. Try a sharper, well-lit photo taken straight on, or paste the text instead.'
-      : 'No readable text was found. If this is a scanned PDF, take a screenshot or photo of it and use Upload photo instead.' }, 422);
+      : 'No readable text was found. If this is a scanned PDF, take a screenshot or photo of it and use Upload photo instead.',
+      photoText }, 422);
   }
   if (text.length > MAX_TEXT_CHARS) text = text.slice(0, MAX_TEXT_CHARS);
 
@@ -144,15 +148,15 @@ async function handleSyllabus(request, env, url) {
       return json({ error: 'The AI’s answer couldn’t be read. Please try again, or paste the text instead.' }, 502);
     }
   }
-  return json({ class: clean(data) });
+  return json({ class: clean(data), photoText });
 }
 
 // Reads the text out of syllabus photos with a vision model, in page order.
 async function readImages(env, images) {
-  if (images.length > MAX_IMAGES) return { error: `Send up to ${MAX_IMAGES} photos at a time.`, status: 413 };
+  if (images.length > MAX_IMAGES) return { error: 'That’s too much to read at once. Try fewer photos.', status: 413 };
   const content = [{
     type: 'text',
-    text: (images.length > 1 ? `These ${images.length} photos are pages of one course syllabus, in order. ` : 'This photo is a course syllabus. ') +
+    text: (images.length > 1 ? `These ${images.length} images are pages or pieces of one course syllabus, in order from top to bottom (pieces may overlap a little; don't repeat overlapping lines). ` : 'This image is a course syllabus. ') +
       'Transcribe all of the text exactly as written, top to bottom. Keep tables as rows, with cells separated by " | ". ' +
       'Include every date, time, percentage and number. Do not summarize, explain or add anything. ' +
       'If there is no readable syllabus text, reply with only: NO_TEXT'
@@ -166,17 +170,31 @@ async function readImages(env, images) {
     content.push({ type: 'image_url', image_url: { url: `data:${type};base64,${toBase64(await img.arrayBuffer())}` } });
   }
 
-  const result = await env.AI.run(VISION_MODEL, {
-    messages: [{ role: 'user', content }],
-    chat_template_kwargs: { enable_thinking: false },
-    max_tokens: 8192,
-    temperature: 0
-  });
-  const out = result && (result.choices && result.choices[0] && result.choices[0].message
-    ? result.choices[0].message.content
-    : result.response);
-  const text = typeof out === 'string' ? out.trim() : '';
-  return { text: /^NO_TEXT\b/.test(text) ? '' : text };
+  let text = '';
+  for (const model of [VISION_MODEL, VISION_FALLBACK_MODEL]) {
+    try {
+      const input = { messages: [{ role: 'user', content }], max_tokens: 8192, temperature: 0 };
+      if (model === VISION_MODEL) input.chat_template_kwargs = { enable_thinking: false };
+      text = modelText(await env.AI.run(model, input));
+      console.log('photo read', model, 'chars', text.length);
+    } catch (err) {
+      console.error('photo read failed', model, err && err.message || err);
+      text = '';
+    }
+    if (/^NO_TEXT\b/.test(text)) text = '';
+    if (text.replace(/[\s#*|\-_]/g, '').length >= 40) break;
+  }
+  return { text };
+}
+
+// Pulls the reply text out of the shapes Workers AI models return.
+function modelText(result) {
+  if (!result) return '';
+  if (typeof result === 'string') return result.trim();
+  const msg = result.choices && result.choices[0] && result.choices[0].message;
+  let out = msg ? (msg.content || msg.reasoning_content || '') : result.response;
+  if (Array.isArray(out)) out = out.map(p => (p && (p.text || p.content)) || '').join('\n');
+  return typeof out === 'string' ? out.trim() : '';
 }
 
 function isFile(v) {
