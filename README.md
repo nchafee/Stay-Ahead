@@ -8,12 +8,16 @@ A semester planner and accountability tracker for college students: deadlines, g
   - `index.html`: home (the problem statement, a summary of what's coming up, and links to each page)
   - `classes.html`: My Classes (class setup, syllabus upload, backup and new semester)
   - `deadlines.html`, `grades.html`, `absences.html`, `calendar.html`
+  - `apps.html`: Connect apps (paste a calendar link from Canvas, Google Calendar, BAND or a work-schedule app)
   
   The `data-page` attribute on each page's `<body>` tells `app.js` which section to show. Every page reads the same saved data, so changes on one page show up on the others.
-- `src/worker.js`: a small Cloudflare Worker. It serves the website and adds one endpoint, `POST /api/syllabus`, which reads an uploaded syllabus with Cloudflare Workers AI and sends back the class name, grade weights, absence policy and due dates.
+- `src/worker.js`: a small Cloudflare Worker. It serves the website and adds two endpoints:
+  - `POST /api/syllabus` reads an uploaded syllabus with Cloudflare Workers AI and sends back the class name, grade weights, absence policy and due dates.
+  - `POST /api/calendar` fetches a calendar link (an iCal/.ics feed) and sends back its events. Browsers can't read other sites' feeds directly, so the Worker does it. The feed is read with `src/ical.js` (time zones and repeating events included). Canvas assignments become deadlines; everything else shows on the calendar. Connected links are saved in the visitor's browser and refreshed when the site is opened, at most every 2 hours.
+- `tests/`: tests for the calendar reader. Run `node --test tests/*.test.mjs` (Node 22 or newer).
 - `wrangler.jsonc`: tells Cloudflare how to deploy the two parts above.
 
-Each visitor's data is saved only in their own browser (localStorage), so nothing is shared between users. To move data to another device, use **Export backup** and **Import backup**. Syllabi sent to `/api/syllabus` are read and then discarded. Nothing is stored on the server.
+Each visitor's data is saved only in their own browser (localStorage), so nothing is shared between users. To move data to another device, use **Export backup** and **Import backup**. Syllabi sent to `/api/syllabus` and calendar links sent to `/api/calendar` are read and then discarded. Nothing is stored on the server.
 
 ## Deploy on Cloudflare Workers (from GitHub)
 

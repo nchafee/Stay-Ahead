@@ -161,6 +161,7 @@ h3 { font-size: 1.2rem; }
 label { font-weight: 600; font-size: 0.95rem; display: block; margin-bottom: 0.3rem; }
 
 input[type="text"],
+input[type="url"],
 input[type="number"],
 input[type="date"],
 input[type="time"],
@@ -559,8 +560,49 @@ input:focus, select:focus, textarea:focus { border-color: var(--navy); outline: 
 .dot.red { background: var(--red); }
 .dot.grey { background: #9aa5bb; }
 .cal-day.selected .dot { background: #fff; }
+.dot.blue { background: #2f7fd1; }
+.cal-day.selected .dot.blue { background: #9cc8f5; }
 .day-list { margin-top: 1rem; }
 .day-list h4 { margin: 0 0 0.5rem; }
+.day-list .sched-title { margin-top: 1rem; }
+
+/* ---------- Schedule events from connected apps ---------- */
+.events { list-style: none; margin: 0 0 1rem; padding: 0; }
+.event {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 0.5rem;
+  border: 1px solid var(--border);
+  border-left: 6px solid #2f7fd1;
+  border-radius: 10px;
+  padding: 0.55rem 0.7rem;
+  margin-bottom: 0.5rem;
+  background: #fff;
+}
+.event-time { font-weight: 700; font-size: 0.9rem; color: var(--navy); }
+.event-body { min-width: 0; display: flex; flex-direction: column; }
+.event-title { font-weight: 600; overflow-wrap: anywhere; }
+
+/* ---------- Connect apps ---------- */
+.link-form .steps { margin: 0.25rem 0 0.4rem; padding-left: 1.3rem; }
+.link-form .steps li { margin-bottom: 0.3rem; }
+.link-form p.small { margin: 0.6rem 0 0; }
+.mode-pick { border: 0; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.mode-pick legend { font-size: 0.85rem; font-weight: 600; margin-bottom: 0.3rem; padding: 0; }
+.mode-pick .check-inline { align-items: flex-start; }
+.mode-pick .check-inline input { flex: none; margin-top: 0.1rem; }
+.link-list { list-style: none; margin: 0; padding: 0; }
+.link-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; }
+.link-card-head h4 { margin-bottom: 0.2rem; overflow-wrap: anywhere; }
+.link-card-head p { margin: 0; }
+.link-card .error { margin: 0.6rem 0 0; }
+.course-map { margin-top: 0.75rem; }
+.course-map summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+.course-rows { display: grid; gap: 0.5rem; }
+.course-row { display: grid; gap: 0.25rem; font-size: 0.9rem; }
+@media (min-width: 640px) {
+  .course-row { grid-template-columns: 1fr 1fr; align-items: center; }
+}
 
 .export-box {
   margin-top: 1.25rem;

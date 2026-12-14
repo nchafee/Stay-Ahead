@@ -5,8 +5,56 @@
 
   var STORAGE_KEY = 'stayAhead.v1';
   var PERSONAL = '__personal__';
-  // Which page this is: home, classes, deadlines, grades, absences or calendar.
+  // Which page this is: home, classes, deadlines, grades, absences, calendar or apps.
   var PAGE = document.body.getAttribute('data-page') || 'home';
+
+  // Apps that can share a calendar link (.ics), with how to find it. Used on the Connect apps page.
+  var APPS = {
+    canvas: {
+      label: 'Canvas', mode: 'deadlines', placeholder: 'https://yourschool.instructure.com/feeds/calendars/user_….ics',
+      steps: [
+        'On a computer, sign in to Canvas and open <strong>Calendar</strong> from the menu on the left.',
+        'At the bottom right, choose <strong>Calendar Feed</strong>.',
+        'Copy the link it shows and paste it below.'
+      ],
+      note: 'Canvas assignments become deadlines here. Class events from Canvas go on your calendar.'
+    },
+    google: {
+      label: 'Google Calendar', mode: 'schedule', placeholder: 'https://calendar.google.com/calendar/ical/…/private-…/basic.ics',
+      steps: [
+        'On a computer, open calendar.google.com and click the gear, then <strong>Settings</strong>.',
+        'On the left, under <strong>Settings for my calendars</strong>, click the calendar you want.',
+        'Scroll to <strong>Integrate calendar</strong> and copy <strong>Secret address in iCal format</strong>. Paste it below.'
+      ],
+      note: 'Some school Google accounts hide the secret address. If you can’t find it, try a personal Google account’s calendar.'
+    },
+    band: {
+      label: 'BAND', mode: 'schedule', placeholder: 'https://… (BAND calendar export link)',
+      steps: [
+        'In BAND, open the band and go to its <strong>Calendar</strong> tab.',
+        'Choose <strong>Manage Events</strong>, then <strong>Export Band Calendars</strong>.',
+        'Pick the calendar, copy its link and paste it below. Each band has its own link.'
+      ],
+      note: 'Don’t use BAND’s “Subscribe via URL”. That brings other calendars into BAND, not out of it.'
+    },
+    work: {
+      label: 'Work schedule app', mode: 'schedule', placeholder: 'https:// or webcal:// link from your work app',
+      steps: [
+        'Many shift apps (When I Work, 7shifts, Deputy, Sling and others) have a <strong>Calendar sync</strong> or <strong>Subscribe to calendar</strong> option, usually in your profile or settings.',
+        'Choose the option for Google, Outlook or “other” calendars. It gives you a link (often starting with webcal://).',
+        'Copy that link and paste it below.'
+      ],
+      note: 'If your app only offers “Add to Google Calendar”, add your shifts to Google first, then connect Google Calendar here.'
+    },
+    other: {
+      label: 'Other calendar link', mode: 'schedule', placeholder: 'https://….ics or webcal://…',
+      steps: [
+        'Look in the app’s settings for a link labeled <strong>iCal</strong>, <strong>.ics</strong>, <strong>calendar feed</strong>, <strong>subscribe</strong> or <strong>export</strong>.',
+        'Copy it and paste it below.'
+      ],
+      note: 'Apple Calendar (iCloud) public calendars, Outlook “publish calendar” links and sports or club schedules usually work.'
+    }
+  };
 
   // ---------------------------------------------------------------- helpers
 
@@ -87,7 +135,7 @@
   // ---------------------------------------------------------------- storage
 
   function blankState() {
-    return { version: 1, semester: '', classes: [], items: [], setupComplete: false };
+    return { version: 1, semester: '', classes: [], items: [], links: [], setupComplete: false };
   }
 
   // Cleans up any data (from storage or an imported file) into a safe shape.
@@ -135,7 +183,30 @@
           due: it.due,
           category: classId ? str(it.category) : 'Personal',
           score: classId ? toNum(it.score) : null,
-          done: !!it.done
+          done: !!it.done,
+          // Set on deadlines that came from a connected calendar link.
+          src: str(it.src) || undefined,
+          extId: str(it.extId) || undefined,
+          course: str(it.course) || undefined
+        };
+      });
+
+    s.links = (Array.isArray(raw.links) ? raw.links : [])
+      .filter(function (l) { return l && typeof l.url === 'string' && l.url.trim(); })
+      .map(function (l) {
+        return {
+          id: str(l.id) || uid(),
+          app: APPS[l.app] ? l.app : 'other',
+          name: str(l.name),
+          url: l.url.trim(),
+          mode: l.mode === 'deadlines' ? 'deadlines' : 'schedule',
+          lastSync: str(l.lastSync),
+          error: str(l.error),
+          courses: l.courses && typeof l.courses === 'object' && !Array.isArray(l.courses) ? l.courses : {},
+          dismissed: (Array.isArray(l.dismissed) ? l.dismissed : []).filter(function (x) { return typeof x === 'string'; }),
+          events: (Array.isArray(l.events) ? l.events : []).filter(function (e) {
+            return e && typeof e.title === 'string' && typeof e.start === 'string' && typeof e.end === 'string';
+          }).slice(0, 1500)
         };
       });
 
@@ -861,6 +932,7 @@
     if (name === 'grades') renderGrades();
     if (name === 'absences') renderAbsences();
     if (name === 'calendar') renderCalendar();
+    if (name === 'apps') renderApps();
   }
 
   // Shown on every page except My Classes until the first class is set up.
@@ -891,6 +963,12 @@
       '<div class="stat"><span class="num">' + thisWeek + '</span><span class="lbl">Due this week</span></div>' +
       '<div class="stat' + (absenceAlerts ? ' alert' : '') + '"><span class="num">' + absenceAlerts + '</span><span class="lbl">Absence warnings</span></div></div>';
 
+    if (state.links.length) {
+      var todayEvents = eventsOn(todayKey());
+      html += '<div class="list-head"><h3>Today’s schedule</h3><a class="btn-link" href="calendar.html">Open calendar</a></div>' +
+        (todayEvents.length ? eventListHtml(todayEvents) : '<div class="empty">Nothing on your connected calendars today.</div>');
+    }
+
     html += '<div class="list-head"><h3>Coming up next</h3><a class="btn-link" href="deadlines.html">See all deadlines</a></div>';
     html += upcoming.length
       ? '<ul class="items">' + upcoming.map(function (it) { return itemHtml(it, now); }).join('') + '</ul>'
@@ -902,6 +980,9 @@
       pageCard('grades.html', 'Grade Goals', 'See your current grade and what you need to hit your goal.') +
       pageCard('absences.html', 'Absences', 'Log missed classes and see how many you have left.') +
       pageCard('calendar.html', 'Calendar', 'See deadlines by month and add reminders to your phone.') +
+      pageCard('apps.html', 'Connect apps', state.links.length
+        ? plural(state.links.length, 'app') + ' connected. Bring in Canvas, Google Calendar, BAND or work shifts.'
+        : 'Bring in Canvas, Google Calendar, BAND or work shifts.') +
       '</ul>';
     panel.innerHTML = html;
   }
@@ -974,7 +1055,7 @@
       ' aria-label="Mark ' + esc(it.title) + ' complete"></label>' +
       '<div class="item-body"><div class="item-title">' + esc(it.title) + '</div>' +
       '<div class="item-meta">' + esc(className(it)) + (it.classId ? ' · ' + esc(it.category) : '') + '</div>' +
-      '<div class="item-meta">' + esc(fmtDue(due)) + '</div>' + badge;
+      '<div class="item-meta">' + esc(fmtDue(due)) + (it.src ? ' · from ' + esc(linkName(findLink(it.src))) : '') + '</div>' + badge;
     if (it.classId) {
       html += '<div class="score-edit"><label for="score-' + esc(it.id) + '">Score</label>' +
         '<input type="number" inputmode="decimal" min="0" step="any" id="score-' + esc(it.id) + '" data-score="' + esc(it.id) + '" value="' +
@@ -1206,6 +1287,7 @@
       var key = it.due.slice(0, 10);
       (byDay[key] = byDay[key] || []).push(it);
     });
+    var evByDay = eventsByDay();
 
     var first = new Date(calMonth.getFullYear(), calMonth.getMonth(), 1);
     var start = new Date(first);
@@ -1230,13 +1312,14 @@
       day.setDate(start.getDate() + i);
       var key = dateKey(day);
       var items = byDay[key] || [];
+      var evs = evByDay[key] || [];
       var cls = 'cal-day' + (day.getMonth() !== first.getMonth() ? ' other' : '') +
         (key === todayKey() ? ' today' : '') + (key === calSelected ? ' selected' : '');
       var dots = items.slice(0, 4).map(function (it) {
         var overdue = !it.done && parseDue(it.due) < now;
         return '<span class="dot' + (it.done ? ' grey' : overdue ? ' red' : '') + '"></span>';
-      }).join('');
-      var label = fmtDay(day) + (items.length ? ', ' + plural(items.length, 'item') : '');
+      }).join('') + evs.slice(0, Math.max(0, 4 - items.length)).map(function () { return '<span class="dot blue"></span>'; }).join('');
+      var label = fmtDay(day) + (items.length ? ', ' + plural(items.length, 'item') : '') + (evs.length ? ', ' + plural(evs.length, 'event') : '');
       html += '<button type="button" class="' + cls + '" data-action="cal-day" data-date="' + key + '" aria-label="' + esc(label) + '"' +
         (key === calSelected ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' +
         '<span>' + day.getDate() + '</span><span class="dots">' + dots + '</span></button>';
@@ -1247,16 +1330,450 @@
     var selDate = parseDateKey(calSelected);
     html += '<div class="day-list"><h4>' + esc(selDate ? selDate.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : '') + '</h4>' +
       (selItems.length ? '<ul class="items">' + selItems.map(function (it) { return itemHtml(it, now); }).join('') + '</ul>'
-        : '<p class="muted">Nothing due this day.</p>') + '</div>';
+        : '<p class="muted">Nothing due this day.</p>');
+    var selEvents = evByDay[calSelected] || [];
+    if (selEvents.length) html += '<h4 class="sched-title">Schedule</h4>' + eventListHtml(selEvents);
+    html += '</div>';
+    if (!state.links.length) {
+      html += '<p class="small muted">Want work shifts, BAND events or your Canvas calendar here too? <a href="apps.html">Connect apps</a>.</p>';
+    }
 
-    html += '<div class="export-box"><h3>Add to Apple Calendar or Outlook</h3>' +
+    html += '<div class="export-box"><h3>Add to Google Calendar, Apple Calendar or Outlook</h3>' +
       '<p class="small">Download a calendar file with all your assignments and personal deadlines. Each one gets two reminders: 1 day before and 1 hour before.</p>' +
       '<label class="check-inline"><input type="checkbox" id="ics-skip-done"> Leave out completed items</label>' +
+      (state.items.some(function (it) { return it.src; })
+        ? '<label class="check-inline"><input type="checkbox" id="ics-skip-linked" checked> Leave out deadlines from connected apps (they’re already in those apps)</label>' : '') +
       '<div class="row-actions" style="margin-top:.4rem"><button type="button" class="btn btn-primary" data-action="export-ics">Download calendar (.ics)</button></div>' +
-      '<p class="small muted" style="margin-top:.75rem">iPhone/Mac: open the file and choose <strong>Add All</strong>. Outlook: <strong>Add calendar → Upload from file</strong> ' +
+      '<p class="small muted" style="margin-top:.75rem">iPhone/Mac: open the file and choose <strong>Add All</strong>. ' +
+      'Google Calendar: on a computer, open calendar.google.com, then <strong>Settings → Import &amp; export → Import</strong> and pick the file (Google may not keep the reminders). ' +
+      'Outlook: <strong>Add calendar → Upload from file</strong> ' +
       '(or double-click the file in Outlook for Windows). Re-importing after changes may create duplicates in some apps.</p></div>';
 
     panel.innerHTML = html;
+  }
+
+  // ---------------------------------------------------------------- connected apps (calendar links)
+
+  // A calendar link is an .ics address that another app shares. The Worker fetches it
+  // (POST /api/calendar) because browsers can't read other sites' feeds directly.
+  // Links and the events they bring in are saved only in this browser, like everything else.
+  var REFRESH_AFTER_MS = 2 * 3600 * 1000;
+  var linkFormApp = 'canvas';
+  var syncing = {};
+
+  function findLink(id) {
+    return state.links.filter(function (l) { return l.id === id; })[0] || null;
+  }
+
+  function linkName(l) {
+    return l ? (l.name || APPS[l.app].label) : 'a connected app';
+  }
+
+  function linkSteps(appKey) {
+    var a = APPS[appKey];
+    return '<ol class="steps small">' + a.steps.map(function (st) { return '<li>' + st + '</li>'; }).join('') + '</ol>' +
+      (a.note ? '<p class="small muted">' + a.note + '</p>' : '');
+  }
+
+  function renderApps() {
+    var panel = $('#panel-apps');
+    if (!panel) return;
+    var a = APPS[linkFormApp];
+    var html = '<form class="quick-add link-form" id="link-form" novalidate><h3>Connect an app</h3>' +
+      '<div class="qa-grid">' +
+      '<div class="full"><label for="link-app">Which app?</label><select id="link-app">' +
+      Object.keys(APPS).map(function (k) {
+        return '<option value="' + k + '"' + (k === linkFormApp ? ' selected' : '') + '>' + esc(APPS[k].label) + '</option>';
+      }).join('') + '</select></div>' +
+      '<div class="full">' + linkSteps(linkFormApp) + '</div>' +
+      '<div class="full"><label for="link-url">Paste the link</label>' +
+      '<input type="url" id="link-url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="' + esc(a.placeholder) + '"></div>' +
+      '<div class="full"><fieldset class="mode-pick"><legend>Show what it brings in as</legend>' +
+      '<label class="check-inline"><input type="radio" name="link-mode" value="deadlines"' + (a.mode === 'deadlines' ? ' checked' : '') + '> ' +
+      '<span><strong>Deadlines</strong>: added to your to-do list, with checkboxes and scores</span></label>' +
+      '<label class="check-inline"><input type="radio" name="link-mode" value="schedule"' + (a.mode === 'schedule' ? ' checked' : '') + '> ' +
+      '<span><strong>Schedule</strong>: shown on your calendar and home page (good for shifts, practices and events)</span></label>' +
+      '</fieldset></div>' +
+      '<div class="add-field"><button type="submit" class="btn btn-red" id="link-submit">Connect</button></div>' +
+      '</div><p class="error" id="link-error" role="alert" hidden></p>' +
+      '<p class="small muted">Treat these links like a password: anyone who has one can see that calendar. Stay Ahead keeps the link only in this browser.</p></form>';
+
+    html += '<div class="list-head"><h3>Connected</h3>' +
+      (state.links.length > 1 ? '<button type="button" class="btn btn-small" data-action="link-refresh-all">Refresh all</button>' : '') + '</div>';
+    if (!state.links.length) {
+      html += '<div class="empty">Nothing connected yet. Pick an app above and paste its link.</div>';
+    } else {
+      html += '<ul class="link-list">' + state.links.map(linkCardHtml).join('') + '</ul>';
+    }
+
+    html += '<div class="export-box"><h3>Notability and other note apps</h3>' +
+      '<p class="small">Notability doesn’t offer a calendar link or any way for other apps to connect to it. ' +
+      'If your syllabus or schedule is in Notability, export that note as a PDF (<strong>Share → Export → PDF</strong>, then save it to Files), ' +
+      'then upload the PDF on <a href="classes.html">My Classes</a> with <strong>Upload syllabus</strong>. ' +
+      'A screenshot of the page works too, with <strong>Upload photo</strong>.</p></div>';
+
+    html += '<div class="export-box"><h3>Put your Stay Ahead deadlines in Google Calendar</h3>' +
+      '<p class="small">Download your deadlines as a calendar file on the <a href="calendar.html">Calendar</a> page, then import it into Google Calendar. ' +
+      'It’s a one-time copy, so download and import again after big changes.</p></div>';
+    panel.innerHTML = html;
+  }
+
+  function linkCardHtml(l) {
+    var count = l.mode === 'deadlines'
+      ? state.items.filter(function (it) { return it.src === l.id; }).length
+      : 0;
+    var upcoming = l.events.filter(function (e) { return eventEnd(e) >= new Date(); }).length;
+    var parts = [];
+    if (l.mode === 'deadlines') parts.push(plural(count, 'deadline'));
+    if (l.events.length) parts.push(plural(upcoming, 'upcoming event'));
+    var when = syncing[l.id] ? 'Updating…' : l.lastSync ? 'Updated ' + agoText(new Date(l.lastSync)) : 'Not updated yet';
+    var html = '<li class="card link-card"><div class="link-card-head"><div>' +
+      '<h4>' + esc(linkName(l)) + '</h4>' +
+      '<p class="muted small">' + esc(APPS[l.app].label) + ' · ' + (l.mode === 'deadlines' ? 'Deadlines' : 'Schedule') +
+      (parts.length ? ' · ' + esc(parts.join(', ')) : '') + ' · ' + esc(when) + '</p></div>' +
+      '<div class="row-actions"><button type="button" class="btn btn-small" data-action="link-refresh" data-id="' + esc(l.id) + '"' + (syncing[l.id] ? ' disabled' : '') + '>Refresh</button>' +
+      '<button type="button" class="btn btn-small" data-action="link-remove" data-id="' + esc(l.id) + '">Remove</button></div></div>';
+    if (l.error) html += '<p class="error small">' + esc(l.error) + '</p>';
+
+    var courses = Object.keys(l.courses || {}).sort();
+    if (l.mode === 'deadlines' && courses.length) {
+      html += '<details class="course-map"' + (l.justAdded ? ' open' : '') + '><summary>Match courses to your classes</summary>' +
+        '<p class="small muted">Stay Ahead guessed which of your classes each course is. Change any that are wrong. Assignment categories are a guess from the title.</p>' +
+        '<div class="course-rows">' + courses.map(function (name) {
+          var current = mappedClass(l, name);
+          return '<label class="course-row"><span>' + esc(name) + '</span><select data-link="' + esc(l.id) + '" data-course="' + esc(name) + '">' +
+            classOptions(current ? current.id : PERSONAL) + '</select></label>';
+        }).join('') + '</div></details>';
+    }
+    return html + '</li>';
+  }
+
+  function agoText(d) {
+    var mins = Math.round((new Date() - d) / 60000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return plural(mins, 'minute') + ' ago';
+    if (mins < 60 * 24) return plural(Math.round(mins / 60), 'hour') + ' ago';
+    return fmtDay(d);
+  }
+
+  function addLinkFromForm() {
+    var input = $('#link-url');
+    var err = $('#link-error');
+    var url = input.value.trim();
+    var mode = (document.querySelector('input[name="link-mode"]:checked') || {}).value || APPS[linkFormApp].mode;
+    var problem = !url ? 'Paste the link first.' :
+      !/^(https?|webcals?):\/\/[^\s]+\.[^\s]+/i.test(url) ? 'That doesn’t look like a link. It should start with https:// or webcal://.' :
+      state.links.some(function (l) { return l.url === url; }) ? 'That link is already connected.' : '';
+    if (problem) { err.textContent = problem; err.hidden = false; input.focus(); return; }
+
+    var link = { id: uid(), app: linkFormApp, name: '', url: url, mode: mode, lastSync: '', error: '', courses: {}, dismissed: [], events: [] };
+    var btn = $('#link-submit');
+    btn.disabled = true;
+    btn.textContent = 'Connecting…';
+    fetchLink(link).then(function (data) {
+      state.links.push(link);
+      link.justAdded = true;
+      var added = applyEvents(link, data);
+      save();
+      renderApps();
+      delete link.justAdded;
+      toast(connectedMessage(link, added, data.events.length));
+    }, function (message) {
+      btn.disabled = false;
+      btn.textContent = 'Connect';
+      err.textContent = message;
+      err.hidden = false;
+    });
+  }
+
+  function connectedMessage(link, added, total) {
+    if (!total) return 'Connected ' + linkName(link) + ', but it has nothing from the last 2 months or the next year.';
+    return 'Connected ' + linkName(link) + '. ' + (link.mode === 'deadlines'
+      ? plural(added, 'deadline') + ' added' + (link.events.length ? ' and ' + plural(link.events.length, 'event') + ' put on your calendar' : '') + '.'
+      : plural(link.events.length, 'event') + ' put on your calendar.');
+  }
+
+  // Resolves with { name, events } or rejects with a message for the student.
+  function fetchLink(link) {
+    if (location.protocol === 'file:') return Promise.reject('Connecting apps only works on the live site, not when the page is opened as a file.');
+    var tz = '';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { /* ignore */ }
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = setTimeout(function () { if (controller) controller.abort(); }, 45000);
+    return fetch('/api/calendar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: link.url, timeZone: tz }),
+      signal: controller ? controller.signal : undefined
+    }).then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (json) {
+        clearTimeout(timer);
+        if (!res.ok || !json || !Array.isArray(json.events)) {
+          throw (json && json.error) || 'Couldn’t read that calendar right now. Try again in a minute.';
+        }
+        return json;
+      });
+    }, function () {
+      clearTimeout(timer);
+      throw 'Couldn’t reach Stay Ahead. Check your internet connection and try again.';
+    });
+  }
+
+  function syncLink(link) {
+    if (syncing[link.id]) return Promise.resolve();
+    syncing[link.id] = true;
+    return fetchLink(link).then(function (data) {
+      // Data may have been reloaded from another tab meanwhile: work on the current copy.
+      var cur = findLink(link.id);
+      if (cur) { applyEvents(cur, data); save(); }
+    }, function (message) {
+      var cur = findLink(link.id);
+      if (cur) { cur.error = String(message); cur.lastSync = new Date().toISOString(); save(); }
+    }).then(function () {
+      delete syncing[link.id];
+    });
+  }
+
+  // Refreshes links that haven't been updated lately (or all of them when asked).
+  function refreshLinks(all) {
+    if (location.protocol === 'file:' || !state.links.length) return;
+    var due = state.links.filter(function (l) {
+      return all || !l.lastSync || new Date() - new Date(l.lastSync) > REFRESH_AFTER_MS;
+    });
+    if (!due.length) return;
+    if (PAGE === 'apps') renderApps();
+    due.reduce(function (p, l) { return p.then(function () { return syncLink(l); }); }, Promise.resolve())
+      .then(function () {
+        var active = document.activeElement;
+        if (wiz || $('#tool').hidden || !state.setupComplete) return;
+        if (active && active.matches('input, select, textarea') && $('#panel-' + PAGE).contains(active)) return;
+        renderPanel(currentTab);
+      });
+  }
+
+  // Puts a feed's events into Stay Ahead. Returns how many new deadlines were added.
+  function applyEvents(link, data) {
+    link.lastSync = new Date().toISOString();
+    link.error = '';
+    if (!link.name && data.name) link.name = String(data.name).slice(0, 60);
+    var events = data.events.filter(function (e) { return e && e.uid && e.title && e.start && e.end; });
+    if (link.mode !== 'deadlines') {
+      link.events = events.map(slimEvent);
+      return 0;
+    }
+
+    // Canvas feeds mix assignments with class events; only assignments become deadlines.
+    var isCanvas = events.some(function (e) { return /^event-assignment-/.test(e.uid); });
+    var due = events.filter(function (e) { return !isCanvas || /^event-(assignment|quiz|discussion)/.test(e.uid); });
+    link.events = isCanvas ? events.filter(function (e) { return due.indexOf(e) < 0; }).map(slimEvent) : [];
+
+    var mine = {};
+    state.items.forEach(function (it) { if (it.src === link.id) mine[it.extId] = it; });
+    var seen = {};
+    var added = 0;
+    due.forEach(function (e) {
+      seen[e.uid] = true;
+      var m = /^(.*?)\s*\[([^\]]+)\]\s*$/.exec(e.title);
+      var title = (m && m[1] ? m[1] : e.title).slice(0, 150);
+      var course = m ? m[2].trim().slice(0, 80) : '';
+      var dueAt = eventDueKey(e);
+      var it = mine[e.uid];
+      if (it) {
+        it.title = title;
+        it.due = dueAt;
+        return;
+      }
+      if (link.dismissed.indexOf(e.uid) >= 0) return;
+      if (course && !(course in link.courses)) link.courses[course] = guessClassId(course);
+      var cls = course ? mappedClass(link, course) : guessClass(title);
+      state.items.push({
+        id: uid(),
+        title: title,
+        classId: cls ? cls.id : null,
+        due: dueAt,
+        category: cls ? guessCategory(title, cls) : 'Personal',
+        score: null,
+        done: false,
+        src: link.id,
+        extId: e.uid,
+        course: course || undefined
+      });
+      added++;
+    });
+
+    // Remove deadlines the other app deleted, unless the student already used them.
+    var windowStart = new Date(Date.now() - 55 * 86400000);
+    state.items = state.items.filter(function (it) {
+      if (it.src !== link.id || seen[it.extId]) return true;
+      return it.done || it.score !== null || parseDue(it.due) < windowStart;
+    });
+    return added;
+  }
+
+  function slimEvent(e) {
+    return { uid: String(e.uid).slice(0, 200), title: String(e.title), location: e.location ? String(e.location) : '', allDay: !!e.allDay, start: e.start, end: e.end };
+  }
+
+  // Local "YYYY-MM-DDTHH:MM" due time; all-day items are due at 11:59 pm.
+  function eventDueKey(e) {
+    if (e.allDay) return e.start.slice(0, 10) + 'T23:59';
+    var d = new Date(e.start);
+    return dateKey(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function eventStart(e) { return e.allDay ? parseDateKey(e.start) : new Date(e.start); }
+  function eventEnd(e) { return e.allDay ? parseDateKey(e.end) : new Date(e.end); }
+
+  // Course names look like "BIO 101-02 Fall 2026"; class names like "BIO 101".
+  function squash(s) { return String(s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+  function guessClassId(course) {
+    var c = guessClass(course);
+    return c ? c.id : PERSONAL;
+  }
+
+  function guessClass(text) {
+    var t = squash(text);
+    if (!t) return null;
+    var best = null;
+    var bestLen = 0;
+    state.classes.forEach(function (c) {
+      var code = /^([A-Za-z]{2,5})\s*-?\s*(\d{2,4}[A-Za-z]?)/.exec(c.name.trim());
+      var keys = [squash(c.name.split(':')[0])];
+      if (code) keys.push(squash(code[1] + code[2]));
+      keys.forEach(function (k) {
+        if (k.length >= 3 && t.indexOf(k) >= 0 && k.length > bestLen) { best = c; bestLen = k.length; }
+      });
+    });
+    return best;
+  }
+
+  function mappedClass(link, course) {
+    var id = link.courses[course];
+    return id && id !== PERSONAL ? findClass(id) : null;
+  }
+
+  var CATEGORY_WORDS = [
+    [/\b(quiz|quizzes)\b/, ['quiz']],
+    [/\b(exam|midterm|final|test)\b/, ['exam', 'test', 'midterm']],
+    [/\b(essay|paper|writing|draft)\b/, ['paper', 'essay', 'writing']],
+    [/\blab\b/, ['lab']],
+    [/\b(discussion|post|reply|forum)\b/, ['discussion', 'participation']],
+    [/\bproject\b/, ['project']],
+    [/\b(homework|hw|assignment|problem set|worksheet)\b/, ['homework', 'assignment']]
+  ];
+
+  function guessCategory(title, cls) {
+    var names = cls.categories.map(function (x) { return x.name; });
+    if (!names.length) return 'Other';
+    var t = title.toLowerCase();
+    var byName = names.filter(function (n) { var st = n.toLowerCase().replace(/e?s$/, ''); return st.length >= 3 && t.indexOf(st) >= 0; })[0];
+    if (byName) return byName;
+    for (var i = 0; i < CATEGORY_WORDS.length; i++) {
+      if (!CATEGORY_WORDS[i][0].test(t)) continue;
+      var hit = names.filter(function (n) {
+        var ln = n.toLowerCase();
+        return CATEGORY_WORDS[i][1].some(function (w) { return ln.indexOf(w) >= 0; });
+      })[0];
+      if (hit) return hit;
+    }
+    var other = names.filter(function (n) { return /other|misc/i.test(n); })[0];
+    return other || matchCategory('homework', names);
+  }
+
+  function mapCourse(linkId, course, value) {
+    var link = findLink(linkId);
+    if (!link) return;
+    link.courses[course] = value;
+    var cls = value === PERSONAL ? null : findClass(value);
+    var moved = 0;
+    state.items.forEach(function (it) {
+      if (it.src !== link.id || it.course !== course) return;
+      it.classId = cls ? cls.id : null;
+      it.category = cls ? guessCategory(it.title, cls) : 'Personal';
+      if (!cls) it.score = null;
+      moved++;
+    });
+    save();
+    toast(plural(moved, 'deadline') + ' moved to ' + (cls ? cls.name : 'Personal') + '.');
+  }
+
+  function onLinkAction(action, el) {
+    var link = findLink(el.dataset.id);
+    if (action === 'link-refresh-all') {
+      refreshLinks(true);
+      return;
+    }
+    if (!link) return;
+    if (action === 'link-refresh') {
+      var p = syncLink(link);
+      renderApps();
+      p.then(function () {
+        renderApps();
+        var cur = findLink(link.id);
+        toast(cur && cur.error ? 'Couldn’t update ' + linkName(cur) + '.' : 'Updated ' + linkName(cur) + '.');
+      });
+      return;
+    }
+    if (action === 'link-remove') {
+      var keep = state.items.filter(function (it) { return it.src === link.id && (it.done || it.score !== null); }).length;
+      var drop = state.items.filter(function (it) { return it.src === link.id; }).length - keep;
+      confirmInPage({
+        title: 'Disconnect ' + linkName(link) + '?',
+        message: (drop ? plural(drop, 'deadline') + ' it added will be removed' + (keep ? ', and the ' + keep + ' you finished or scored will stay' : '') + '. '
+          : 'Its events will be removed from your calendar. ') + 'You can connect it again any time.',
+        okLabel: 'Disconnect',
+        onOk: function () {
+          state.links = state.links.filter(function (l) { return l.id !== link.id; });
+          state.items = state.items.filter(function (it) {
+            if (it.src !== link.id) return true;
+            if (it.done || it.score !== null) { delete it.src; delete it.extId; delete it.course; return true; }
+            return false;
+          });
+          save();
+          renderApps();
+          toast('Disconnected.');
+        }
+      });
+    }
+  }
+
+  // Schedule events (not deadlines) from all links, grouped by local day.
+  function eventsByDay() {
+    var byDay = {};
+    state.links.forEach(function (l) {
+      l.events.forEach(function (e) {
+        var s = eventStart(e);
+        var end = eventEnd(e);
+        if (!s || !end) return;
+        var day = new Date(s.getFullYear(), s.getMonth(), s.getDate());
+        for (var i = 0; i < 14; i++) { // a long event shows on each day, up to two weeks
+          (byDay[dateKey(day)] = byDay[dateKey(day)] || []).push({ e: e, link: l });
+          day.setDate(day.getDate() + 1);
+          if (day >= end) break;
+        }
+      });
+    });
+    Object.keys(byDay).forEach(function (k) {
+      byDay[k].sort(function (a, b) {
+        if (a.e.allDay !== b.e.allDay) return a.e.allDay ? -1 : 1;
+        return eventStart(a.e) - eventStart(b.e);
+      });
+    });
+    return byDay;
+  }
+
+  function eventsOn(key) { return eventsByDay()[key] || []; }
+
+  function eventListHtml(list) {
+    var t = function (d) { return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
+    return '<ul class="events">' + list.map(function (x) {
+      var e = x.e;
+      var when = e.allDay ? 'All day' : t(eventStart(e)) + (e.end !== e.start ? '–' + t(eventEnd(e)) : '');
+      return '<li class="event"><span class="event-time">' + esc(when) + '</span>' +
+        '<span class="event-body"><span class="event-title">' + esc(e.title) + '</span>' +
+        '<span class="item-meta">' + esc(linkName(x.link)) + (e.location ? ' · ' + esc(e.location) : '') + '</span></span></li>';
+    }).join('') + '</ul>';
   }
 
   // ---------------------------------------------------------------- .ics export
@@ -1360,7 +1877,8 @@
 
   function exportIcs() {
     var skipDone = $('#ics-skip-done') && $('#ics-skip-done').checked;
-    var items = sortedItems(state.items.filter(function (it) { return !(skipDone && it.done); }));
+    var skipLinked = $('#ics-skip-linked') && $('#ics-skip-linked').checked;
+    var items = sortedItems(state.items.filter(function (it) { return !(skipDone && it.done) && !(skipLinked && it.src); }));
     if (!items.length) { toast('There’s nothing to export yet. Add a deadline first.'); return; }
     download('stay-ahead-' + slug(state.semester) + '.ics', buildIcs(items), 'text/calendar;charset=utf-8');
     toast('Calendar file downloaded with ' + plural(items.length, 'event') + '.');
@@ -1436,10 +1954,13 @@
       var idx = state.items.findIndex(function (x) { return x.id === el.dataset.id; });
       if (idx < 0) return;
       var removed = state.items.splice(idx, 1)[0];
+      var fromLink = removed.src && findLink(removed.src);
+      if (fromLink && removed.extId) fromLink.dismissed.push(removed.extId); // don't bring it back on the next refresh
       save();
       renderPanel(currentTab);
       toast('Deleted “' + removed.title + '”.', function () {
         state.items.splice(Math.min(idx, state.items.length), 0, removed);
+        if (fromLink) fromLink.dismissed = fromLink.dismissed.filter(function (x) { return x !== removed.extId; });
         save();
         renderPanel(currentTab);
       });
@@ -1484,6 +2005,7 @@
       return;
     }
     if (action === 'export-ics') { exportIcs(); return; }
+    if (action.indexOf('link-') === 0) { onLinkAction(action, el); return; }
     if (action === 'edit-classes') { startWizard(true); $('#setup').scrollIntoView({ block: 'start' }); return; }
     if (action === 'export-backup') { exportBackup(); return; }
     if (action === 'import-backup') { $('#import-file').click(); return; }
@@ -1505,6 +2027,7 @@
 
   app.addEventListener('submit', function (e) {
     if (e.target.id === 'quick-add') { e.preventDefault(); addFromQuickForm(); }
+    if (e.target.id === 'link-form') { e.preventDefault(); addLinkFromForm(); }
   });
 
   app.addEventListener('change', function (e) {
@@ -1515,6 +2038,15 @@
       return;
     }
     if (t.id === 'show-completed') { showCompleted = t.checked; renderAssignments(); return; }
+    if (t.id === 'link-app') {
+      var typed = $('#link-url') ? $('#link-url').value : '';
+      linkFormApp = t.value;
+      renderApps();
+      $('#link-url').value = typed;
+      $('#link-app').focus();
+      return;
+    }
+    if (t.dataset.course) { mapCourse(t.dataset.link, t.dataset.course, t.value); return; }
     if (t.dataset.score) {
       var it = findItem(t.dataset.score);
       if (!it) return;
@@ -1531,6 +2063,7 @@
   app.addEventListener('input', function (e) {
     var t = e.target;
     if (t.id === 'qa-title' || t.id === 'qa-date') { var err = $('#qa-error'); if (err) err.hidden = true; }
+    if (t.id === 'link-url') { var lerr = $('#link-error'); if (lerr) lerr.hidden = true; }
     if (!t.dataset.goal) return;
     var c = findClass(t.dataset.goal);
     if (!c) return;
@@ -1579,7 +2112,8 @@
   });
 
   // Exposed for testing in the browser console; not used by the page.
-  window.StayAhead = { buildIcs: buildIcs, icsEscape: icsEscape, icsFold: icsFold, gradeStats: gradeStats };
+  window.StayAhead = { buildIcs: buildIcs, icsEscape: icsEscape, icsFold: icsFold, gradeStats: gradeStats, applyEvents: applyEvents };
 
   showView();
+  refreshLinks(false);
 })();
