@@ -120,7 +120,7 @@
     return (r % 1 === 0 ? r.toFixed(0) : r.toFixed(1)) + '%';
   }
 
-  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : /(s|sh|ch|x)$/.test(word) ? 'es' : 's'); }
 
   function relative(due, now) {
     var diff = due - now;
@@ -385,7 +385,7 @@
         html += '<ul class="class-list">';
         wiz.classes.forEach(function (c) {
           html += '<li><div class="grow"><div class="name">' + esc(c.name) + '</div>' +
-            '<div class="muted small">' + esc(c.categories.map(function (x) { return x.name + ' ' + x.weight + '%'; }).join(', ')) +
+            '<div class="muted small">' + esc(c.categories.length ? c.categories.map(function (x) { return x.name + ' ' + x.weight + '%'; }).join(', ') : 'No grade weights yet') +
             ' · ' + (c.absencesAllowed === null ? 'no absence limit' : plural(c.absencesAllowed, 'absence') + ' allowed') +
             (wiz.pending[c.id] && wiz.pending[c.id].length ? ' · ' + plural(wiz.pending[c.id].length, 'due date') + ' to add' : '') + '</div></div>' +
             '<button type="button" class="btn btn-small" data-action="wiz-edit-class" data-id="' + esc(c.id) + '">Edit</button>' +
@@ -479,14 +479,14 @@
       .filter(function (c) { return c.name || c.weight !== null; });
 
     if (!name) return 'Give the class a name.';
-    if (!cats.length) return 'Add at least one grade category.';
+    // No categories is allowed: the grade weights can be added later (Grade Goals asks for them).
     for (var i = 0; i < cats.length; i++) {
       if (!cats[i].name) return 'Every category needs a name.';
       if (cats[i].weight === null || cats[i].weight < 0) return 'Give "' + cats[i].name + '" a weight of 0 or more.';
     }
     var lower = cats.map(function (c) { return c.name.toLowerCase(); });
     if (lower.some(function (n, idx) { return lower.indexOf(n) !== idx; })) return 'Category names must be different.';
-    if (weightTotal(cats) <= 0) return 'Weights must add up to more than 0%.';
+    if (cats.length && weightTotal(cats) <= 0) return 'Weights must add up to more than 0%.';
     var abs = String(f.absencesAllowed).trim();
     var absNum = abs === '' ? null : toNum(abs);
     if (abs !== '' && (absNum === null || absNum < 0)) return 'Absences allowed must be 0 or more (or blank).';
@@ -534,6 +534,13 @@
         });
         added++;
       });
+    });
+    // Deadlines from Canvas that were filed before the class had grade weights get a category now.
+    state.items.forEach(function (it) {
+      var cl = it.src && it.classId && findClass(it.classId);
+      if (cl && cl.categories.length && !cl.categories.some(function (x) { return x.name === it.category; })) {
+        it.category = guessCategory(it.title, cl);
+      }
     });
     // Items whose class was removed become personal items.
     state.items.forEach(function (it) {
@@ -753,7 +760,8 @@
   function applyImport(f, c) {
     var isNew = !f.id;
     if (c.className && !f.name.trim()) f.name = c.className;
-    if (c.categories && c.categories.length && isNew) {
+    var hasCats = f.categories.some(function (x) { return String(x.name).trim(); });
+    if (c.categories && c.categories.length && (isNew || !hasCats)) {
       f.categories = c.categories.map(function (x) { return { name: x.name, weight: x.weight }; });
     }
     if (c.absencesAllowed !== null && c.absencesAllowed !== undefined && (isNew || String(f.absencesAllowed).trim() === '')) {
@@ -935,15 +943,17 @@
     if (name === 'apps') renderApps();
   }
 
-  // Shown on every page except My Classes until the first class is set up.
-  function renderSetupNeeded() {
-    var panel = $('#panel-' + PAGE);
-    if (!panel) return;
-    panel.innerHTML = PAGE === 'home'
-      ? '<div class="welcome"><h3>Welcome!</h3><p>Start by adding your classes. You can upload each syllabus and Stay Ahead will pull out the grade weights, absence policy and due dates for you.</p>' +
-        '<a class="btn btn-red" href="classes.html">Set up my classes</a></div>'
-      : '<div class="empty"><p>First, add your classes. This page will fill in once they’re set up.</p>' +
-        '<a class="btn btn-red" href="classes.html">Set up my classes</a></div>';
+  // Home page for a brand-new visitor: two ways to get started.
+  function welcomeHtml() {
+    return '<div class="welcome"><h3>Welcome! Pick how you want to start.</h3>' +
+      '<ul class="start-options">' +
+      '<li><a class="page-card" href="apps.html"><span class="page-card-title">Connect Canvas →</span>' +
+      '<span class="page-card-text">The fastest start. Paste your Canvas calendar link and Stay Ahead brings in your assignments and makes your classes for you.</span></a></li>' +
+      '<li><a class="page-card" href="classes.html"><span class="page-card-title">Upload your syllabi →</span>' +
+      '<span class="page-card-text">Add each class and upload its syllabus. Stay Ahead pulls out the grade weights, absence policy and due dates.</span></a></li>' +
+      '<li><a class="page-card" href="deadlines.html"><span class="page-card-title">Just add deadlines →</span>' +
+      '<span class="page-card-text">Skip setup and start a to-do list. You can add classes any time.</span></a></li>' +
+      '</ul><p class="small muted">You can also connect Google Calendar, BAND or your work schedule on <a href="apps.html">Connect apps</a>.</p></div>';
   }
 
   // ---------------------------------------------------------------- home
@@ -958,6 +968,10 @@
     var absenceAlerts = state.classes.filter(function (c) { var l = absenceStatus(c).level; return l === 'one' || l === 'zero' || l === 'over'; }).length;
     var upcoming = sortedItems(open).slice(0, 5);
 
+    if (!state.classes.length && !state.items.length && !state.links.length) {
+      panel.innerHTML = welcomeHtml();
+      return;
+    }
     var html = '<div class="stats home-stats">' +
       '<div class="stat' + (overdue ? ' alert' : '') + '"><span class="num">' + overdue + '</span><span class="lbl">Overdue</span></div>' +
       '<div class="stat"><span class="num">' + thisWeek + '</span><span class="lbl">Due this week</span></div>' +
@@ -1205,6 +1219,12 @@
     var html = '<h3>Grade goal</h3><p class="muted small">Enter scores on the <a href="deadlines.html">Deadlines</a> page. Each category’s weight is split evenly across its assignments. ' +
       'Ungraded assignments, and categories with nothing added yet, count as remaining work.</p>';
     state.classes.forEach(function (c) {
+      if (!c.categories.length) {
+        html += '<div class="card"><h4>' + esc(c.name) + '</h4>' +
+          '<p class="small">Stay Ahead doesn’t know how this class is graded yet. On <a href="classes.html">My Classes</a>, choose <strong>Edit classes</strong>, ' +
+          'then <strong>Edit</strong> next to ' + esc(c.name) + ' and upload the syllabus (or type the grade weights).</p></div>';
+        return;
+      }
       var s = gradeStats(c);
       html += '<div class="card"><h4>' + esc(c.name) + '</h4>' +
         '<p class="muted small" style="margin:0">Current grade</p>' +
@@ -1473,11 +1493,14 @@
     fetchLink(link).then(function (data) {
       state.links.push(link);
       link.justAdded = true;
+      createdClasses = 0;
       var added = applyEvents(link, data);
+      var made = createdClasses;
       save();
       renderApps();
       delete link.justAdded;
-      toast(connectedMessage(link, added, data.events.length));
+      toast(connectedMessage(link, added, data.events.length) +
+        (made ? ' Made ' + plural(made, 'class') + ' from your Canvas courses. Add their grade weights on My Classes.' : ''));
     }, function (message) {
       btn.disabled = false;
       btn.textContent = 'Connect';
@@ -1545,13 +1568,15 @@
     due.reduce(function (p, l) { return p.then(function () { return syncLink(l); }); }, Promise.resolve())
       .then(function () {
         var active = document.activeElement;
-        if (wiz || $('#tool').hidden || !state.setupComplete) return;
+        if (wiz || $('#tool').hidden) return;
         if (active && active.matches('input, select, textarea') && $('#panel-' + PAGE).contains(active)) return;
         renderPanel(currentTab);
       });
   }
 
   // Puts a feed's events into Stay Ahead. Returns how many new deadlines were added.
+  var createdClasses = 0; // counted by applyEvents for the "connected" message
+
   function applyEvents(link, data) {
     link.lastSync = new Date().toISOString();
     link.error = '';
@@ -1584,7 +1609,7 @@
         return;
       }
       if (link.dismissed.indexOf(e.uid) >= 0) return;
-      if (course && !(course in link.courses)) link.courses[course] = guessClassId(course);
+      if (course && !(course in link.courses)) link.courses[course] = guessClassId(course, true);
       var cls = course ? mappedClass(link, course) : guessClass(title);
       state.items.push({
         id: uid(),
@@ -1627,9 +1652,28 @@
   // Course names look like "BIO 101-02 Fall 2026"; class names like "BIO 101".
   function squash(s) { return String(s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
 
-  function guessClassId(course) {
+  // Finds the class a Canvas course belongs to. With create, makes a new class when none fits.
+  function guessClassId(course, create) {
     var c = guessClass(course);
-    return c ? c.id : PERSONAL;
+    if (c) return c.id;
+    if (!create) return PERSONAL;
+    c = { id: uid(), name: shortCourseName(course), categories: [], absencesAllowed: null, penaltyNote: '', absences: [], goal: null };
+    state.classes.push(c);
+    state.setupComplete = true;
+    createdClasses++;
+    if (!state.semester) {
+      var term = /\b(Fall|Spring|Summer|Winter)\s+(\d{4})\b/i.exec(course);
+      if (term) state.semester = term[1].charAt(0).toUpperCase() + term[1].slice(1).toLowerCase() + ' ' + term[2];
+    }
+    return c.id;
+  }
+
+  // "BIO 101-02 Fall 2026" -> "BIO 101"; otherwise the name without the term.
+  function shortCourseName(course) {
+    var code = /^([A-Za-z]{2,5})\s*-?\s*(\d{2,4}[A-Za-z]?)\b/.exec(course.trim());
+    if (code) return code[1].toUpperCase() + ' ' + code[2].toUpperCase();
+    var name = course.replace(/\b(Fall|Spring|Summer|Winter)\s+\d{4}\b/ig, '').replace(/\s*[-(]\s*$/, '').trim();
+    return (name || course).slice(0, 60);
   }
 
   function guessClass(text) {
@@ -2080,7 +2124,9 @@
     var setup = $('#setup');
     var tool = $('#tool');
     var head = $('#tool-head');
-    if (wiz || (!state.setupComplete && PAGE === 'classes')) {
+    // My Classes opens the setup steps until there are classes. Every other page works
+    // without classes (Grade Goals and Absences say what they need).
+    if (wiz || (!state.setupComplete && !state.classes.length && PAGE === 'classes')) {
       if (!wiz) startWizardSilently();
       setup.hidden = false;
       tool.hidden = true;
@@ -2088,20 +2134,19 @@
     } else {
       setup.hidden = true;
       tool.hidden = false;
-      if (head) head.hidden = !state.setupComplete;
+      if (head) head.hidden = !state.semester && !state.classes.length;
       $('#semester-name').textContent = state.semester || 'Untitled semester';
-      if (state.setupComplete) renderPanel(PAGE);
-      else renderSetupNeeded();
+      renderPanel(PAGE);
     }
   }
 
   function startWizardSilently() {
-    wiz = { step: 1, editing: false, semester: state.semester, classes: [], form: emptyForm(), formError: '', stepError: '', pending: {} };
+    wiz = { step: 1, editing: false, semester: state.semester, classes: JSON.parse(JSON.stringify(state.classes)), form: emptyForm(), formError: '', stepError: '', pending: {} };
   }
 
   // Refresh "due in…" labels every minute while the page is open.
   setInterval(function () {
-    if (!$('#tool').hidden && state.setupComplete && !document.activeElement.matches('input, select, textarea')) renderPanel(currentTab);
+    if (!$('#tool').hidden && !document.activeElement.matches('input, select, textarea')) renderPanel(currentTab);
   }, 60000);
 
   // Keep pages open in other tabs in step: when one page saves, the others reload the data.
