@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#14213d">
+  <title>Bee Chafee · Final Presentation · Stay Ahead</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* One slide at a time: the home slide, or the takeaways slide when #takeaways is open. */
+    .deck { min-height: calc(100vh - 4.5rem); display: flex; }
+    .slide { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 2.5rem 0; }
+    .slide .wrap { max-width: 68rem; width: 100%; }
+    #takeaways { display: none; }
+    #takeaways:target { display: flex; }
+    #takeaways:target ~ #home { display: none; }
+
+    .deck-name { font-size: clamp(2.4rem, 6vw, 4rem); margin: 0; letter-spacing: -0.02em; }
+    .deck-sub { margin: 0.25rem 0 2rem; color: var(--muted); font-weight: 600; }
+
+    .hub { display: grid; gap: 1.5rem; }
+    @media (min-width: 820px) { .hub { grid-template-columns: 1.4fr 1fr; gap: 2.5rem; } }
+
+    .problem {
+      background: var(--navy); color: #e9edf6;
+      border-radius: var(--radius); border-bottom: 6px solid var(--red);
+      padding: 1.75rem;
+    }
+    .problem p { margin: 0 0 1.1rem; }
+    .problem p:last-child { margin: 0; }
+    .problem strong { display: block; color: #fff; font-size: 1.1rem; }
+
+    .cards { display: grid; gap: 1.25rem; align-content: center; }
+    .card-link {
+      display: block; text-decoration: none; color: var(--text);
+      background: var(--card); border: 2px solid var(--border); border-radius: var(--radius);
+      padding: 1.5rem 1.5rem 1.4rem; border-left: 8px solid var(--red);
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .card-link:hover { border-color: var(--navy); transform: translateY(-2px); }
+    .card-link h2 { margin: 0 0 0.3rem; font-size: 1.6rem; }
+    .card-link p { margin: 0; color: var(--muted); }
+
+    .takeaway-list { display: grid; gap: 1.25rem; }
+    @media (min-width: 820px) { .takeaway-list { grid-template-columns: repeat(3, 1fr); } }
+    .takeaway {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      border-top: 6px solid var(--navy); padding: 1.4rem;
+    }
+    .takeaway h3 { margin: 0 0 0.6rem; }
+    .takeaway p { margin: 0; }
+    /* DRAFT marker: delete the "draft" class (and the note) once bee rewrites these. */
+    .draft { border-style: dashed; }
+    .draft-note {
+      background: var(--amber-soft); color: var(--amber-text);
+      border-radius: 8px; padding: 0.6rem 0.9rem; margin: 0 0 1.5rem; font-weight: 600;
+    }
+    .back { display: inline-block; margin-top: 2rem; font-weight: 700; color: var(--navy); }
+  </style>
+</head>
+<body>
+  <main class="deck">
+    <!-- SLIDE 2: Takeaways (opens from the Takeaways card) -->
+    <section class="slide" id="takeaways" aria-labelledby="takeaways-title">
+      <div class="wrap">
+        <h1 class="deck-name" id="takeaways-title">Takeaways</h1>
+        <p class="deck-sub">Bee Chafee · Stay Ahead</p>
+
+        <!-- DRAFTS: rewrite these three in your own words, then delete this note and the "draft" classes. -->
+        <p class="draft-note">Draft: rewrite these in your own words before presenting.</p>
+
+        <div class="takeaway-list">
+          <div class="takeaway draft">
+            <h3>What this made me think</h3>
+            <p>A useful tool has to be simple. My first version had 7 pages, and it felt like more work than the problem it was solving.</p>
+          </div>
+          <div class="takeaway draft">
+            <h3>Biggest lesson</h3>
+            <p>Test with real stuff. The photo upload worked on a test, but it couldn't read my actual schedule table until we fixed it.</p>
+          </div>
+          <div class="takeaway draft">
+            <h3>Hardest part</h3>
+            <p>The Cloudflare build kept failing. Reading the error showed it was missing a "previews" setting, and adding it fixed the build.</p>
+          </div>
+        </div>
+
+        <a class="back" href="#home">← Back</a>
+      </div>
+    </section>
+
+    <!-- SLIDE 1: Home / hub -->
+    <section class="slide" id="home" aria-labelledby="name">
+      <div class="wrap">
+        <h1 class="deck-name" id="name">Bee Chafee</h1>
+        <p class="deck-sub">BMIS 235 · Final Project · Stay Ahead</p>
+
+        <div class="hub">
+          <div class="problem">
+            <p><strong>The problem</strong>Students who have multiple commitments can spend a lot of time setting up ways to keep themselves accountable.</p>
+            <p><strong>How I found it</strong>I have noticed that both I and some of my fellow student employee coworkers had lost track of a requirement that we were supposed to fulfill that was on our working agreement we had signed last May. It had been completely wiped from our memory so when it was brought to our attention we had not even a clue what it was.</p>
+            <p><strong>What "fixed" looks like</strong>A cohesive site that provides students with a universal calendar to help with scheduling and reminders, a way to see grades and how they are fulfilling the attendance requirements. Being able to have a universal way to set reminders to where it's quick and easy.</p>
+          </div>
+
+          <div class="cards">
+            <a class="card-link" href="index.html">
+              <h2>The solution →</h2>
+              <p>Stay Ahead, live</p>
+            </a>
+            <a class="card-link" href="#takeaways">
+              <h2>Takeaways →</h2>
+              <p>What I learned</p>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">Bee Chafee</div>
+  </footer>
+</body>
+</html>

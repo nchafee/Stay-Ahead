@@ -840,3 +840,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--navy); outline: 
 .linked .link-row { margin-bottom: 0.5rem; }
 details.export-box summary { cursor: pointer; font-weight: 700; font-size: 1.05rem; min-height: 32px; }
 details.export-box[open] summary { margin-bottom: 0.5rem; }
+
+/* Link to the final presentation, under the problem statement */
+.deck-link { margin: 1.25rem 0 0; }
+.deck-link a { color: #fff; font-weight: 700; }
