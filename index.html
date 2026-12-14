@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stay Ahead</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #1f2933;
+      background: #f7f9fb;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      line-height: 1.6;
+    }
+    header {
+      background: #ffffff;
+      border-bottom: 1px solid #e4e7eb;
+      padding: 1rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header .logo { font-weight: 700; font-size: 1.25rem; }
+    nav a {
+      color: #3e4c59;
+      text-decoration: none;
+      margin-left: 1.5rem;
+    }
+    nav a:hover { color: #2563eb; }
+    main {
+      flex: 1;
+      max-width: 48rem;
+      margin: 0 auto;
+      padding: 5rem 2rem;
+      text-align: center;
+    }
+    h1 { font-size: 2.75rem; line-height: 1.2; margin-bottom: 1rem; }
+    p.lead { font-size: 1.2rem; color: #52606d; margin-bottom: 2rem; }
+    .button {
+      display: inline-block;
+      background: #2563eb;
+      color: #ffffff;
+      padding: 0.75rem 1.75rem;
+      border-radius: 0.5rem;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .button:hover { background: #1d4ed8; }
+    footer {
+      background: #1f2933;
+      color: #cbd2d9;
+      text-align: center;
+      padding: 1.5rem 2rem;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo">Stay Ahead</div>
+    <nav>
+      <a href="#">Home</a>
+      <a href="#about">About</a>
+      <a href="#contact">Contact</a>
+    </nav>
+  </header>
+
+  <main>
+    <h1>Welcome to Stay Ahead</h1>
+    <p class="lead">Plan smarter, move faster, and always stay one step ahead.</p>
+    <a class="button" href="#about">Get started</a>
+  </main>
+
+  <footer>
+    &copy; <span id="year">2026</span> Bee Chafee
+  </footer>
+
+  <script>
+    document.getElementById("year").textContent = new Date().getFullYear();
+  </script>
+</body>
+</html>
