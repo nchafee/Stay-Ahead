@@ -13,5 +13,12 @@
   },
   "observability": {
     "enabled": true
+  },
+  // Previews (non-production branch builds) don't inherit bindings from the
+  // top level, so the Workers AI binding the API route uses is declared again.
+  "previews": {
+    "ai": {
+      "binding": "AI"
+    }
   }
 }
