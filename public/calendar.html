@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Stay Ahead: a semester planner and accountability tracker for college students.">
+  <meta name="theme-color" content="#14213d">
+  <title>Calendar · Stay Ahead</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="calendar">
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <!-- Menu (same on every page) -->
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="index.html">Stay Ahead</a>
+      <nav class="site-nav" aria-label="Main">
+        <ul>
+          <li><a href="index.html">Today</a></li>
+          <li><a href="calendar.html" aria-current="page">Calendar</a></li>
+          <li><a href="classes.html">Classes</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="solution" aria-labelledby="page-title">
+      <div class="wrap">
+        <h1 class="page-title" id="page-title">Calendar</h1>
+
+        <div id="app" class="app">
+          <div id="storage-warning" class="banner banner-warn" hidden>
+            Your browser is blocking saved data, so anything you enter will be lost when you close this page.
+            Use <strong>Export backup</strong> on the Classes page to keep a copy.
+          </div>
+
+          <!-- Class setup (rendered by app.js) -->
+          <div id="setup" hidden></div>
+
+          <!-- This page's section (rendered by app.js) -->
+          <div id="tool" hidden>
+            <div class="tool-head" id="tool-head">
+              <div>
+                <p class="eyebrow">Semester</p>
+                <p class="semester-name" id="semester-name"></p>
+              </div>
+            </div>
+
+            <div class="panel" id="panel-calendar"></div>
+          </div>
+
+          <!-- In-page confirmation (no browser alert/confirm) -->
+          <div id="modal" class="modal" hidden>
+            <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-msg">
+              <h3 id="modal-title"></h3>
+              <p id="modal-msg"></p>
+              <div class="modal-actions">
+                <button type="button" class="btn" id="modal-cancel">Cancel</button>
+                <button type="button" class="btn btn-danger" id="modal-ok">OK</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="toast" class="toast" role="status" aria-live="polite" hidden>
+            <span id="toast-msg"></span>
+            <button type="button" class="toast-action" id="toast-action" hidden>Undo</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer (same on every page) -->
+  <footer class="site-footer">
+    <div class="wrap">Bee Chafee</div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

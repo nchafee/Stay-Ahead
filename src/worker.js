@@ -1,8 +1,13 @@
 // Stay Ahead: Cloudflare Worker.
-// Serves the site from /public, and adds one endpoint, POST /api/syllabus,
-// which reads a syllabus (file, pasted text or photos) with Workers AI and returns
-// the class details as JSON.
+// Serves the site from /public, and adds two endpoints:
+// - POST /api/syllabus reads a syllabus (file, pasted text or photos) with Workers AI
+//   and returns the class details as JSON.
+// - POST /api/calendar fetches a calendar link (.ics feed from Canvas, Google Calendar,
+//   BAND, work-schedule apps...) and returns its events as JSON. Browsers can't read
+//   those links directly because the other sites don't allow it (CORS).
 // Nothing sent here is stored.
+
+import { parseIcs } from './ical.js';
 
 const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 // Vision model that reads the text out of syllabus photos and screenshots.
@@ -54,6 +59,14 @@ export default {
       } catch (err) {
         console.error('syllabus error', err && err.stack || err);
         return json({ error: 'Something went wrong reading the syllabus. Please try again.' }, 500);
+      }
+    }
+    if (url.pathname === '/api/calendar') {
+      try {
+        return await handleCalendar(request, url);
+      } catch (err) {
+        console.error('calendar error', err && err.stack || err);
+        return json({ error: 'Something went wrong reading that calendar. Please try again.' }, 500);
       }
     }
     if (url.pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);
@@ -150,6 +163,95 @@ async function handleSyllabus(request, env, url) {
     }
   }
   return json({ class: clean(data), photoText });
+}
+
+const MAX_FEED_BYTES = 5 * 1024 * 1024;
+
+// Fetches a calendar link and returns its events from 60 days ago to a year ahead.
+// The link is sent in the request body (not the address) because links like Canvas's
+// and Google's work like a password.
+async function handleCalendar(request, url) {
+  if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== url.origin) return json({ error: 'Not allowed.' }, 403);
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Send the calendar link.' }, 400);
+  }
+  const feed = feedUrl(body && body.url);
+  if (!feed) {
+    return json({ error: 'That doesn’t look like a calendar link. It should start with https:// or webcal://.' }, 400);
+  }
+
+  let res;
+  try {
+    res = await fetch(feed, {
+      headers: { Accept: 'text/calendar, text/plain;q=0.9, */*;q=0.5', 'User-Agent': 'StayAhead-Calendar/1.0' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(20000)
+    });
+  } catch (err) {
+    console.log('calendar fetch failed', feed.hostname, err && err.message);
+    return json({ error: 'Couldn’t reach that link. Check that it’s copied in full and try again.' }, 502);
+  }
+  if (res.status === 401 || res.status === 403) {
+    return json({ error: 'That calendar is private. Copy its secret or export link instead (see the steps for your app).' }, 422);
+  }
+  if (res.status === 404 || res.status === 410) {
+    return json({ error: 'That link no longer works. It may have been reset. Copy a fresh one from the app.' }, 422);
+  }
+  if (!res.ok) return json({ error: 'The other app didn’t answer (error ' + res.status + '). Try again later.' }, 502);
+
+  const text = await readLimited(res, MAX_FEED_BYTES);
+  if (text === null) return json({ error: 'That calendar is too big to read.' }, 413);
+  if (!/BEGIN:VCALENDAR/i.test(text.slice(0, 2000))) {
+    return json({ error: 'That link opens a web page, not a calendar feed. Look for a link labeled iCal, .ics, “calendar feed”, “subscribe” or “export”.' }, 422);
+  }
+
+  const now = Date.now();
+  const { name, events } = parseIcs(text, {
+    from: new Date(now - 60 * 86400000),
+    to: new Date(now + 366 * 86400000),
+    timeZone: typeof body.timeZone === 'string' ? body.timeZone.slice(0, 64) : ''
+  });
+  return json({ name, events });
+}
+
+// Accepts https://, http:// and webcal:// links to public hosts.
+function feedUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  let s = raw.trim();
+  if (!s || s.length > 2000) return null;
+  s = s.replace(/^webcals?:\/\//i, 'https://');
+  let u;
+  try { u = new URL(s); } catch { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  if (u.username || u.password) return null;
+  const host = u.hostname.toLowerCase();
+  if (!host.includes('.') || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') ||
+      /^[\d.]+$/.test(host) || host.startsWith('[')) return null;
+  return u;
+}
+
+async function readLimited(res, max) {
+  const reader = res.body && res.body.getReader();
+  if (!reader) return '';
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) { reader.cancel(); return null; }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let off = 0;
+  for (const c of chunks) { all.set(c, off); off += c.byteLength; }
+  return new TextDecoder().decode(all);
 }
 
 // Reads the text out of syllabus photos with a vision model, in page order.

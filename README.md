@@ -4,11 +4,19 @@ A semester planner and accountability tracker for college students: deadlines, g
 
 ## How it's built
 
-- `public/`: the website, in plain HTML, CSS and JavaScript (`index.html`, `style.css`, `app.js`). There are no frameworks and no build step.
-- `src/worker.js`: a small Cloudflare Worker. It serves the website and adds one endpoint, `POST /api/syllabus`, which reads an uploaded syllabus with Cloudflare Workers AI and sends back the class name, grade weights, absence policy and due dates.
+- `public/`: the website, in plain HTML, CSS and JavaScript. There are no frameworks and no build step. Three pages share one menu (a bottom tab bar on phones), one footer, `style.css` and `app.js`:
+  - `index.html`: **Today** (the problem statement, then what's due soon, warnings, today's schedule and a quick "+ Add"). A first-time visitor is asked one thing: paste a Canvas link, upload a syllabus, or skip.
+  - `calendar.html`: **Calendar** (deadlines and linked-calendar events by month; download as .ics)
+  - `classes.html`: **Classes** (one card per class with grade, goal and absences; class setup and syllabus upload; linked calendars; backup)
+  
+  `deadlines.html`, `grades.html`, `absences.html` and `apps.html` only redirect, so old links keep working. The `data-page` attribute on each page's `<body>` tells `app.js` which section to show.
+- `src/worker.js`: a small Cloudflare Worker. It serves the website and adds two endpoints:
+  - `POST /api/syllabus` reads an uploaded syllabus with Cloudflare Workers AI and sends back the class name, grade weights, absence policy and due dates.
+  - `POST /api/calendar` fetches a calendar link (an iCal/.ics feed) and sends back its events. Browsers can't read other sites' feeds directly, so the Worker does it. The feed is read with `src/ical.js` (time zones and repeating events included). Canvas assignments become deadlines; everything else shows on the calendar. Connected links are saved in the visitor's browser and refreshed when the site is opened, at most every 2 hours.
+- `tests/`: tests for the calendar reader. Run `node --test tests/*.test.mjs` (Node 22 or newer).
 - `wrangler.jsonc`: tells Cloudflare how to deploy the two parts above.
 
-Each visitor's data is saved only in their own browser (localStorage), so nothing is shared between users. To move data to another device, use **Export backup** and **Import backup**. Syllabi sent to `/api/syllabus` are read and then discarded. Nothing is stored on the server.
+Each visitor's data is saved only in their own browser (localStorage), so nothing is shared between users. To move data to another device, use **Export backup** and **Import backup**. Syllabi sent to `/api/syllabus` and calendar links sent to `/api/calendar` are read and then discarded. Nothing is stored on the server.
 
 ## Deploy on Cloudflare Workers (from GitHub)
 
@@ -20,7 +28,7 @@ These steps assume the Worker is already connected to this GitHub repository.
    - **Deploy command:** `npx wrangler deploy`
    - **Root directory:** `/`
 3. **Push to `main`.** Cloudflare deploys automatically. The Workers AI connection (`"ai": { "binding": "AI" }`) is set in `wrangler.jsonc`, so there's nothing to click.
-4. **Test it.** On the live site, go to setup, choose **Add a class**, then **Upload syllabus**.
+4. **Test it.** On the live site, open **My Classes**, choose **Add a class**, then **Upload syllabus**.
 
 ### Free usage
 
