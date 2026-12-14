@@ -5,6 +5,8 @@
 
   var STORAGE_KEY = 'stayAhead.v1';
   var PERSONAL = '__personal__';
+  // Which page this is: home, classes, deadlines, grades, absences or calendar.
+  var PAGE = document.body.getAttribute('data-page') || 'home';
 
   // ---------------------------------------------------------------- helpers
 
@@ -643,7 +645,7 @@
     if (!f.found) return '';
     var cats = f.categories.map(function (c) { return String(c.name).trim(); }).filter(Boolean);
     if (!f.found.length) {
-      return '<div class="found"><h5>Due dates from the syllabus</h5><p class="muted small">No dated assignments were found. You can add them later on the Assignments tab.</p></div>';
+      return '<div class="found"><h5>Due dates from the syllabus</h5><p class="muted small">No dated assignments were found. You can add them later on the Deadlines page.</p></div>';
     }
     var kept = f.found.filter(function (x) { return x.keep; }).length;
     var html = '<div class="found"><div class="found-head"><h5>Due dates from the syllabus</h5>' +
@@ -848,44 +850,87 @@
     if (e.target.dataset.wiz === 'semester') { e.preventDefault(); onWizardAction('wiz-next'); }
   });
 
-  // ---------------------------------------------------------------- tabs
+  // ---------------------------------------------------------------- pages
 
-  var currentTab = 'assignments';
-  var TABS = ['assignments', 'grades', 'absences', 'calendar'];
-
-  function selectTab(name, focus) {
-    currentTab = name;
-    TABS.forEach(function (t) {
-      var tab = $('#tab-' + t);
-      var on = t === name;
-      tab.setAttribute('aria-selected', on ? 'true' : 'false');
-      tab.tabIndex = on ? 0 : -1;
-      $('#panel-' + t).hidden = !on;
-    });
-    renderPanel(name);
-    if (focus) $('#tab-' + name).focus();
-  }
-
-  document.querySelector('.tabs').addEventListener('click', function (e) {
-    var tab = e.target.closest('[data-tab]');
-    if (tab) selectTab(tab.dataset.tab);
-  });
-
-  document.querySelector('.tabs').addEventListener('keydown', function (e) {
-    var i = TABS.indexOf(currentTab);
-    var next = null;
-    if (e.key === 'ArrowRight') next = TABS[(i + 1) % TABS.length];
-    if (e.key === 'ArrowLeft') next = TABS[(i - 1 + TABS.length) % TABS.length];
-    if (e.key === 'Home') next = TABS[0];
-    if (e.key === 'End') next = TABS[TABS.length - 1];
-    if (next) { e.preventDefault(); selectTab(next, true); }
-  });
+  var currentTab = PAGE;
 
   function renderPanel(name) {
-    if (name === 'assignments') renderAssignments();
+    if (name === 'home') renderHome();
+    if (name === 'classes') renderClasses();
+    if (name === 'deadlines') renderAssignments();
     if (name === 'grades') renderGrades();
     if (name === 'absences') renderAbsences();
     if (name === 'calendar') renderCalendar();
+  }
+
+  // Shown on every page except My Classes until the first class is set up.
+  function renderSetupNeeded() {
+    var panel = $('#panel-' + PAGE);
+    if (!panel) return;
+    panel.innerHTML = PAGE === 'home'
+      ? '<div class="welcome"><h3>Welcome!</h3><p>Start by adding your classes. You can upload each syllabus and Stay Ahead will pull out the grade weights, absence policy and due dates for you.</p>' +
+        '<a class="btn btn-red" href="classes.html">Set up my classes</a></div>'
+      : '<div class="empty"><p>First, add your classes. This page will fill in once they’re set up.</p>' +
+        '<a class="btn btn-red" href="classes.html">Set up my classes</a></div>';
+  }
+
+  // ---------------------------------------------------------------- home
+
+  function renderHome() {
+    var panel = $('#panel-home');
+    var now = new Date();
+    var open = state.items.filter(function (it) { return !it.done; });
+    var overdue = open.filter(function (it) { return parseDue(it.due) < now; }).length;
+    var weekEnd = new Date(now.getTime() + 7 * 24 * 3600 * 1000);
+    var thisWeek = open.filter(function (it) { var d = parseDue(it.due); return d >= now && d <= weekEnd; }).length;
+    var absenceAlerts = state.classes.filter(function (c) { var l = absenceStatus(c).level; return l === 'one' || l === 'zero' || l === 'over'; }).length;
+    var upcoming = sortedItems(open).slice(0, 5);
+
+    var html = '<div class="stats home-stats">' +
+      '<div class="stat' + (overdue ? ' alert' : '') + '"><span class="num">' + overdue + '</span><span class="lbl">Overdue</span></div>' +
+      '<div class="stat"><span class="num">' + thisWeek + '</span><span class="lbl">Due this week</span></div>' +
+      '<div class="stat' + (absenceAlerts ? ' alert' : '') + '"><span class="num">' + absenceAlerts + '</span><span class="lbl">Absence warnings</span></div></div>';
+
+    html += '<div class="list-head"><h3>Coming up next</h3><a class="btn-link" href="deadlines.html">See all deadlines</a></div>';
+    html += upcoming.length
+      ? '<ul class="items">' + upcoming.map(function (it) { return itemHtml(it, now); }).join('') + '</ul>'
+      : '<div class="empty">Nothing to do right now. Add deadlines on the <a href="deadlines.html">Deadlines</a> page.</div>';
+
+    html += '<h3 class="home-links-title">Go to</h3><ul class="page-cards">' +
+      pageCard('classes.html', 'My Classes', plural(state.classes.length, 'class') + '. Edit classes, upload a syllabus, back up your data.') +
+      pageCard('deadlines.html', 'Deadlines', plural(open.length, 'thing') + ' to do. Add new deadlines and enter scores.') +
+      pageCard('grades.html', 'Grade Goals', 'See your current grade and what you need to hit your goal.') +
+      pageCard('absences.html', 'Absences', 'Log missed classes and see how many you have left.') +
+      pageCard('calendar.html', 'Calendar', 'See deadlines by month and add reminders to your phone.') +
+      '</ul>';
+    panel.innerHTML = html;
+  }
+
+  function pageCard(href, title, text) {
+    return '<li><a class="page-card" href="' + href + '"><span class="page-card-title">' + esc(title) + ' →</span>' +
+      '<span class="page-card-text">' + esc(text) + '</span></a></li>';
+  }
+
+  // ---------------------------------------------------------------- my classes
+
+  function renderClasses() {
+    var panel = $('#panel-classes');
+    var html = '<h3>Your classes</h3>';
+    if (!state.classes.length) {
+      html += '<div class="empty">No classes yet. Choose “Edit classes” below to add one.</div>';
+    } else {
+      html += '<ul class="my-classes">' + state.classes.map(function (c) {
+        var cats = c.categories.map(function (x) { return x.name + ' ' + fmtPct(x.weight); }).join(' · ');
+        var count = state.items.filter(function (it) { return it.classId === c.id; }).length;
+        return '<li class="card"><h4>' + esc(c.name) + '</h4>' +
+          '<p class="small">' + esc(cats || 'No grade categories') + '</p>' +
+          '<p class="muted small">' + plural(count, 'deadline') +
+          ' · Absences allowed: ' + (c.absencesAllowed === null ? 'no limit set' : c.absencesAllowed) +
+          (c.goal === null ? '' : ' · Goal: ' + esc(fmtPct(c.goal))) + '</p></li>';
+      }).join('') + '</ul>';
+      html += '<p class="next-step">Next: add what’s due on the <a href="deadlines.html">Deadlines</a> page.</p>';
+    }
+    panel.innerHTML = html;
   }
 
   // ---------------------------------------------------------------- assignments
@@ -940,7 +985,7 @@
   }
 
   function renderAssignments() {
-    var panel = $('#panel-assignments');
+    var panel = $('#panel-deadlines');
     var now = new Date();
     var cls = lastQuickClass && (lastQuickClass === PERSONAL || findClass(lastQuickClass))
       ? lastQuickClass
@@ -1073,10 +1118,10 @@
   function renderGrades() {
     var panel = $('#panel-grades');
     if (!state.classes.length) {
-      panel.innerHTML = '<div class="empty">Add a class with “Edit classes” below to track grades.</div>';
+      panel.innerHTML = '<div class="empty">Add a class on the <a href="classes.html">My Classes</a> page to track grades.</div>';
       return;
     }
-    var html = '<h3>Grade goal</h3><p class="muted small">Enter scores on the Assignments tab. Each category’s weight is split evenly across its assignments. ' +
+    var html = '<h3>Grade goal</h3><p class="muted small">Enter scores on the <a href="deadlines.html">Deadlines</a> page. Each category’s weight is split evenly across its assignments. ' +
       'Ungraded assignments, and categories with nothing added yet, count as remaining work.</p>';
     state.classes.forEach(function (c) {
       var s = gradeStats(c);
@@ -1111,7 +1156,7 @@
   function renderAbsences() {
     var panel = $('#panel-absences');
     if (!state.classes.length) {
-      panel.innerHTML = '<div class="empty">Add a class with “Edit classes” below to track absences.</div>';
+      panel.innerHTML = '<div class="empty">Add a class on the <a href="classes.html">My Classes</a> page to track absences.</div>';
       return;
     }
     var html = '<h3>Absences</h3>';
@@ -1360,7 +1405,8 @@
     reader.readAsText(file);
   }
 
-  $('#import-file').addEventListener('change', function () {
+  var importInput = $('#import-file');
+  if (importInput) importInput.addEventListener('change', function () {
     var file = this.files && this.files[0];
     if (file) importBackupFile(file);
     this.value = '';
@@ -1450,7 +1496,6 @@
           state = blankState();
           try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
           save();
-          currentTab = 'assignments';
           showView();
           toast('Cleared. Let’s set up your new semester.');
         }
@@ -1501,7 +1546,8 @@
     $('#storage-warning').hidden = storageOK;
     var setup = $('#setup');
     var tool = $('#tool');
-    if (wiz || !state.setupComplete) {
+    var head = $('#tool-head');
+    if (wiz || (!state.setupComplete && PAGE === 'classes')) {
       if (!wiz) startWizardSilently();
       setup.hidden = false;
       tool.hidden = true;
@@ -1509,8 +1555,10 @@
     } else {
       setup.hidden = true;
       tool.hidden = false;
+      if (head) head.hidden = !state.setupComplete;
       $('#semester-name').textContent = state.semester || 'Untitled semester';
-      selectTab(currentTab);
+      if (state.setupComplete) renderPanel(PAGE);
+      else renderSetupNeeded();
     }
   }
 
@@ -1520,8 +1568,15 @@
 
   // Refresh "due in…" labels every minute while the page is open.
   setInterval(function () {
-    if (!$('#tool').hidden && !document.activeElement.matches('input, select, textarea')) renderPanel(currentTab);
+    if (!$('#tool').hidden && state.setupComplete && !document.activeElement.matches('input, select, textarea')) renderPanel(currentTab);
   }, 60000);
+
+  // Keep pages open in other tabs in step: when one page saves, the others reload the data.
+  window.addEventListener('storage', function (e) {
+    if (e.key !== STORAGE_KEY || wiz) return;
+    state = load();
+    showView();
+  });
 
   // Exposed for testing in the browser console; not used by the page.
   window.StayAhead = { buildIcs: buildIcs, icsEscape: icsEscape, icsFold: icsFold, gradeStats: gradeStats };

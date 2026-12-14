@@ -4,7 +4,12 @@ A semester planner and accountability tracker for college students: deadlines, g
 
 ## How it's built
 
-- `public/`: the website, in plain HTML, CSS and JavaScript (`index.html`, `style.css`, `app.js`). There are no frameworks and no build step.
+- `public/`: the website, in plain HTML, CSS and JavaScript. There are no frameworks and no build step. Each section has its own page, all sharing one menu, one footer, `style.css` and `app.js`:
+  - `index.html`: home (the problem statement, a summary of what's coming up, and links to each page)
+  - `classes.html`: My Classes (class setup, syllabus upload, backup and new semester)
+  - `deadlines.html`, `grades.html`, `absences.html`, `calendar.html`
+  
+  The `data-page` attribute on each page's `<body>` tells `app.js` which section to show. Every page reads the same saved data, so changes on one page show up on the others.
 - `src/worker.js`: a small Cloudflare Worker. It serves the website and adds one endpoint, `POST /api/syllabus`, which reads an uploaded syllabus with Cloudflare Workers AI and sends back the class name, grade weights, absence policy and due dates.
 - `wrangler.jsonc`: tells Cloudflare how to deploy the two parts above.
 
@@ -20,7 +25,7 @@ These steps assume the Worker is already connected to this GitHub repository.
    - **Deploy command:** `npx wrangler deploy`
    - **Root directory:** `/`
 3. **Push to `main`.** Cloudflare deploys automatically. The Workers AI connection (`"ai": { "binding": "AI" }`) is set in `wrangler.jsonc`, so there's nothing to click.
-4. **Test it.** On the live site, go to setup, choose **Add a class**, then **Upload syllabus**.
+4. **Test it.** On the live site, open **My Classes**, choose **Add a class**, then **Upload syllabus**.
 
 ### Free usage
 
