@@ -6,6 +6,7 @@ A semester planner and accountability tracker for college students: deadlines, g
 
 - `public/`: the website, in plain HTML, CSS and JavaScript. There are no frameworks and no build step. Three pages share one menu (a bottom tab bar on phones), one footer, `style.css` and `app.js`:
   - `index.html`: **Today** (the problem statement, then what's due soon, warnings, today's schedule and a quick "+ Add"). A first-time visitor is asked one thing: paste a Canvas link, upload a syllabus, or skip.
+    **Reminders** are at the bottom of Today: the night before something is due, at a time the student picks, the browser shows a notification listing what's due tomorrow. Browsers only allow this while the site is open in a tab (or installed as an app), so the calendar file download also gives each deadline a night-before alarm at the same time. `sw.js` only shows those notifications and caches nothing.
   - `calendar.html`: **Calendar** (deadlines, class times and linked-calendar events, as a month, week or day view; download everything as one .ics file, with class times as weekly repeating events)
   - `classes.html`: **Classes** (one card per class with grade, goal and absences; class setup and syllabus upload; linked calendars; backup)
   
