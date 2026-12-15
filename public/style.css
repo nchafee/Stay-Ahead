@@ -1018,3 +1018,7 @@ details.export-box[open] summary { margin-bottom: 0.5rem; }
 @media (min-width: 640px) {
   .how-grid { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* Link to the final presentation, under the problem statement */
+.deck-link { margin: 1.25rem 0 0; }
+.deck-link a { color: #fff; font-weight: 700; }
