@@ -50,12 +50,6 @@
     }
     .takeaway h3 { margin: 0 0 0.6rem; }
     .takeaway p { margin: 0; }
-    /* DRAFT marker: delete the "draft" class (and the note) once bee rewrites these. */
-    .draft { border-style: dashed; }
-    .draft-note {
-      background: var(--amber-soft); color: var(--amber-text);
-      border-radius: 8px; padding: 0.6rem 0.9rem; margin: 0 0 1.5rem; font-weight: 600;
-    }
     .back { display: inline-block; margin-top: 2rem; font-weight: 700; color: var(--navy); }
   </style>
 </head>
@@ -67,21 +61,18 @@
         <h1 class="deck-name" id="takeaways-title">Takeaways</h1>
         <p class="deck-sub">Bee Chafee · Stay Ahead</p>
 
-        <!-- DRAFTS: rewrite these three in your own words, then delete this note and the "draft" classes. -->
-        <p class="draft-note">Draft: rewrite these in your own words before presenting.</p>
-
         <div class="takeaway-list">
-          <div class="takeaway draft">
+          <div class="takeaway">
             <h3>What this made me think</h3>
-            <p>A useful tool has to be simple. My first version had 7 pages, and it felt like more work than the problem it was solving.</p>
+            <p>The problem was a lot easier to fix when it meant using AI. Without connecting to the Cloudflare AI attachment, this website would have to be a lot more manual and time consuming for the user.</p>
           </div>
-          <div class="takeaway draft">
+          <div class="takeaway">
             <h3>Biggest lesson</h3>
-            <p>Test with real stuff. The photo upload worked on a test, but it couldn't read my actual schedule table until we fixed it.</p>
+            <p>A prompt is the easiest way things can go right or wrong when making a site using AI. If you can't communicate what you want, it isn't going to happen.</p>
           </div>
-          <div class="takeaway draft">
+          <div class="takeaway">
             <h3>Hardest part</h3>
-            <p>The Cloudflare build kept failing. Reading the error showed it was missing a "previews" setting, and adding it fixed the build.</p>
+            <p>When getting close to the end, trying to figure out how the website can improve. Asking for others' opinions is a good way to overcome this.</p>
           </div>
         </div>
 
