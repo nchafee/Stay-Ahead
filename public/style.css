@@ -840,3 +840,181 @@ input:focus, select:focus, textarea:focus { border-color: var(--navy); outline: 
 .linked .link-row { margin-bottom: 0.5rem; }
 details.export-box summary { cursor: pointer; font-weight: 700; font-size: 1.05rem; min-height: 32px; }
 details.export-box[open] summary { margin-bottom: 0.5rem; }
+
+/* ---------- Class times (class form and class cards) ---------- */
+.meet-set { border: 0; padding: 0; margin: 0 0 1rem; }
+.meet-set legend { font-weight: 600; font-size: 0.95rem; margin-bottom: 0.3rem; padding: 0; }
+.meet-row {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.6rem;
+  margin-bottom: 0.5rem;
+  background: #fff;
+  display: grid;
+  gap: 0.5rem;
+}
+.day-picks { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.day-pick { position: relative; }
+.day-pick input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.day-pick span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--navy);
+  background: #fff;
+}
+.day-pick input:checked + span { background: var(--navy); color: #fff; border-color: var(--navy); }
+.day-pick input:focus-visible + span { outline: 3px solid var(--red); outline-offset: 2px; }
+.meet-times { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
+.meet-times label, .meet-dates label { display: grid; gap: 0.2rem; font-size: 0.85rem; font-weight: 600; flex: 1 1 7rem; }
+.meet-times .meet-room { flex: 2 1 9rem; }
+.meet-dates { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.meet-list { list-style: none; margin: -0.2rem 0 0.75rem; padding: 0; color: var(--muted); font-size: 0.9rem; }
+.meet-list li { margin-bottom: 0.15rem; }
+
+/* ---------- Calendar views (month / week / day) ---------- */
+.view-pick {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--navy-soft);
+  border-radius: 999px;
+  padding: 3px;
+  margin-bottom: 0.75rem;
+  max-width: 22rem;
+}
+.view-pick .seg {
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.95rem;
+  min-height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--navy);
+  cursor: pointer;
+}
+.view-pick .seg.on { background: var(--navy); color: #fff; }
+.dot.green { background: #2a9d5c; }
+.cal-day.selected .dot.green { background: #9be0b8; }
+.event.is-class { border-left-color: #2a9d5c; }
+.day-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+
+.tg { margin-bottom: 1rem; }
+.tg-row { display: grid; }
+.tg-heads { margin-bottom: 0.25rem; }
+.tg-head {
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  padding: 0.25rem 0;
+  cursor: pointer;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.tg-head:hover { background: var(--navy-soft); }
+.tg-dow { font-size: 0.75rem; font-weight: 700; color: var(--muted); }
+.tg-num { font-size: 1.1rem; font-weight: 700; width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: 50%; }
+.tg-head.today .tg-num { background: var(--red); color: #fff; }
+.tg-strip { border-top: 1px solid var(--border); padding: 0.3rem 0; }
+.tg-gutter-label { font-size: 0.7rem; font-weight: 700; color: var(--muted); text-transform: uppercase; padding-top: 0.2rem; }
+.tg-strip-cell { display: grid; gap: 2px; align-content: start; padding: 0 2px; min-width: 0; }
+.chip {
+  font-size: 0.75rem;
+  line-height: 1.25;
+  padding: 0.15rem 0.35rem;
+  border-radius: 5px;
+  background: var(--navy-soft);
+  color: var(--navy);
+  border-left: 3px solid var(--navy);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip-time { font-weight: 700; }
+.chip.overdue { background: var(--red-soft); color: var(--red-dark); border-left-color: var(--red); }
+.chip.done { opacity: 0.6; text-decoration: line-through; }
+.chip.ev { background: #e3f0fc; color: #1d5c99; border-left-color: #2f7fd1; }
+.tg-scroll { max-height: 70vh; overflow-y: auto; border-top: 1px solid var(--border); }
+.tg-hours { position: relative; }
+.tg-hours span {
+  position: absolute;
+  right: 0.4rem;
+  transform: translateY(-0.45em);
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tg-hours span:first-child { transform: none; }
+.tg-col {
+  position: relative;
+  border-left: 1px solid var(--border);
+  background-image: linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+}
+.tg-col.today { background-color: #fffaf0; }
+.blk {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 6px;
+  padding: 0.15rem 0.35rem;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  display: flex;
+  flex-direction: column;
+  border-left: 4px solid;
+}
+.blk.is-class { background: #e2f5ea; color: #14532d; border-left-color: #2a9d5c; }
+.blk.is-event { background: #e3f0fc; color: #1d4f80; border-left-color: #2f7fd1; }
+.blk-title { font-weight: 700; overflow-wrap: anywhere; }
+.blk-meta { opacity: 0.9; }
+.now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--red); z-index: 2; }
+.now-line::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+.tg-empty { margin: 0.5rem 0 0; }
+.tg:not(.tg-week) .blk { font-size: 0.85rem; padding: 0.25rem 0.5rem; }
+
+/* Week: a time grid on big screens, a list of days on phones. */
+.week-grid { display: none; }
+.week-list { display: grid; gap: 0.5rem; }
+.week-day { border: 1px solid var(--border); border-radius: 10px; padding: 0.5rem 0.6rem; background: #fff; }
+.week-day.is-today { border: 2px solid var(--red); }
+.week-day .items, .week-day .events { margin-bottom: 0; }
+.week-day p { margin: 0.1rem 0 0.2rem; }
+.week-day-head {
+  font: inherit;
+  font-weight: 700;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: transparent;
+  border: 0;
+  padding: 0.3rem 0;
+  min-height: 40px;
+  color: var(--navy);
+  cursor: pointer;
+  text-align: left;
+}
+@media (min-width: 640px) {
+  .week-grid { display: block; }
+  .week-list { display: none; }
+}
+
+/* Steps for adding the calendar file, one box per app. */
+.how-title { margin: 1rem 0 0.5rem; font-size: 1rem; }
+.how-grid { display: grid; gap: 0.6rem; margin-bottom: 0.6rem; }
+.how { background: #fff; border-radius: 10px; padding: 0.7rem 0.85rem; }
+.how h5 { margin: 0 0 0.3rem; font-size: 0.95rem; }
+.how ol { margin: 0; padding-left: 1.2rem; font-size: 0.9rem; }
+.how ol li { margin-bottom: 0.2rem; }
+.how p.small { margin: 0.3rem 0 0; }
+@media (min-width: 640px) {
+  .how-grid { grid-template-columns: repeat(3, 1fr); }
+}
