@@ -8,6 +8,7 @@
 // Nothing sent here is stored.
 
 import { parseIcs } from './ical.js';
+import { cleanMeetings } from './meetings.js';
 
 const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 // Vision model that reads the text out of syllabus photos and screenshots.
@@ -33,6 +34,22 @@ const SCHEMA = {
     },
     absencesAllowed: { type: ['integer', 'null'] },
     penaltyNote: { type: 'string' },
+    meetings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          days: { type: 'array', items: { type: 'string' } },
+          start: { type: 'string' },
+          end: { type: ['string', 'null'] },
+          location: { type: 'string' },
+          label: { type: 'string' }
+        },
+        required: ['days', 'start']
+      }
+    },
+    firstDay: { type: ['string', 'null'] },
+    lastDay: { type: ['string', 'null'] },
     items: {
       type: 'array',
       items: {
@@ -139,8 +156,10 @@ async function handleSyllabus(request, env, url) {
     '- absencesAllowed: how many absences are allowed before a penalty, as a whole number. Use null if the syllabus does not state a number.',
     '- penaltyNote: one or two short sentences on what happens when the absence limit is passed. Use "" if not stated.',
     '- items: every assignment, quiz, exam, project, paper or other graded deadline that has a specific date. Use the date in YYYY-MM-DD form. Choose the year so the date falls in this semester (near today). time is 24-hour HH:MM if a due time is stated, otherwise null. category must be exactly one of the category names you returned (pick the closest); use "Other" only if there are no categories.',
+    '- meetings: when the class meets every week, one entry per meeting pattern. days are day names like "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" (spell out codes such as MWF, TR or TTh: R and Th mean Thursday). start and end are 24-hour HH:MM (end null if not given). location is the room or "Online" if stated, otherwise "". label is "Lecture", "Lab", "Discussion" or similar if the syllabus separates them, otherwise "". Return an empty list if no meeting times are stated. Office hours are not meetings.',
+    '- firstDay and lastDay: the first and last day of classes for this course in YYYY-MM-DD form, if the syllabus states them or its schedule shows them (the first and last dated class session). Use null if unknown.',
     '- Course schedules are often tables with a date on each row and columns such as Quiz, Exam, Assignment, Due or Homework. Every entry in one of those columns is a graded item on that row\'s date: for example a Quiz column entry "Chapter 2" on 8-Sep becomes "Quiz: Chapter 2", and "CA-1" in an assignment column on 3-Sep becomes an item due that day. Use a legend or key in the syllabus to spell out codes, e.g. "CA-1 (Conceptual Assignment)". Dates written like "3-Sep" or "9/3" have no year: add one as described above.',
-    '- Do not include class meetings, readings, holidays, labs or lecture topics unless they are graded deadlines. Do not invent anything that is not in the syllabus.',
+    '- In items, do not include class meetings, readings, holidays, labs or lecture topics unless they are graded deadlines. Do not invent anything that is not in the syllabus.',
     'Respond with JSON only.'
   ].join('\n');
 
@@ -319,7 +338,7 @@ function toBase64(buffer) {
 
 // Keep only well-formed fields, so the browser never has to trust the model's output.
 function clean(d) {
-  const out = { className: '', categories: [], absencesAllowed: null, penaltyNote: '', items: [] };
+  const out = { className: '', categories: [], absencesAllowed: null, penaltyNote: '', meetings: [], firstDay: null, lastDay: null, items: [] };
   if (!d || typeof d !== 'object') return out;
   out.className = str(d.className, 80);
   const seen = new Set();
@@ -336,6 +355,10 @@ function clean(d) {
     out.absencesAllowed = Math.floor(abs);
   }
   out.penaltyNote = str(d.penaltyNote, 300);
+  out.meetings = cleanMeetings(d.meetings);
+  out.firstDay = isDate(str(d.firstDay, 10)) ? str(d.firstDay, 10) : null;
+  out.lastDay = isDate(str(d.lastDay, 10)) ? str(d.lastDay, 10) : null;
+  if (out.firstDay && out.lastDay && out.lastDay < out.firstDay) out.lastDay = null;
   for (const it of Array.isArray(d.items) ? d.items : []) {
     const title = str(it && it.title, 120);
     const date = str(it && it.date, 10);
