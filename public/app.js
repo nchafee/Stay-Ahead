@@ -81,6 +81,35 @@
     return (r % 1 === 0 ? r.toFixed(0) : r.toFixed(1)) + '%';
   }
 
+  // ---- class meeting times: { days: [1, 3] (0 = Sunday), start: 'HH:MM', end: 'HH:MM' or '', location, label }
+  var DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var DAY_PICK = [[1, 'M', 'Monday'], [2, 'T', 'Tuesday'], [3, 'W', 'Wednesday'], [4, 'Th', 'Thursday'], [5, 'F', 'Friday'], [6, 'Sa', 'Saturday'], [0, 'Su', 'Sunday']];
+  var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+  function cleanMeeting(m) {
+    if (!m || typeof m !== 'object') return null;
+    var days = (Array.isArray(m.days) ? m.days : []).map(Number)
+      .filter(function (d, i, arr) { return d >= 0 && d <= 6 && d % 1 === 0 && arr.indexOf(d) === i; })
+      .sort(function (a, b) { return a - b; });
+    var start = TIME_RE.test(m.start) ? m.start : '';
+    var end = TIME_RE.test(m.end) && m.end > start ? m.end : '';
+    if (!days.length || !start) return null;
+    return { days: days, start: start, end: end, location: str(m.location).slice(0, 60), label: str(m.label).slice(0, 30) };
+  }
+
+  function minutes(hhmm) { return +hhmm.slice(0, 2) * 60 + +hhmm.slice(3, 5); }
+
+  function fmtTime(hhmm) {
+    var d = new Date(2000, 0, 1, +hhmm.slice(0, 2), +hhmm.slice(3, 5));
+    return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  }
+
+  // "Mon, Wed · 9:30 AM–10:45 AM · Room 204"
+  function meetingText(m) {
+    var days = DAY_PICK.filter(function (d) { return m.days.indexOf(d[0]) >= 0; }).map(function (d) { return DAY_SHORT[d[0]]; }).join(', ');
+    return (m.label ? m.label + ': ' : '') + days + ' · ' + fmtTime(m.start) + (m.end ? '–' + fmtTime(m.end) : '') + (m.location ? ' · ' + m.location : '');
+  }
+
   function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : /(s|sh|ch|x)$/.test(word) ? 'es' : 's'); }
 
   function relative(due, now) {
@@ -124,7 +153,10 @@
           absencesAllowed: allowed === null ? null : Math.max(0, Math.floor(allowed)),
           penaltyNote: str(c.penaltyNote),
           absences: (Array.isArray(c.absences) ? c.absences : []).filter(function (a) { return !!parseDateKey(a); }),
-          goal: toNum(c.goal)
+          goal: toNum(c.goal),
+          meetings: (Array.isArray(c.meetings) ? c.meetings : []).map(cleanMeeting).filter(Boolean).slice(0, 8),
+          firstDay: parseDateKey(c.firstDay) ? c.firstDay : '',
+          lastDay: parseDateKey(c.lastDay) ? c.lastDay : ''
         };
       });
 
@@ -297,6 +329,7 @@
   function emptyForm() {
     return {
       id: null, name: '', categories: defaultCategories(), absencesAllowed: '', penaltyNote: '',
+      meetings: [], firstDay: '', lastDay: '',
       found: null, importing: false, importError: '', importNote: '', pasteOpen: false, pasteText: ''
     };
   }
@@ -378,6 +411,7 @@
           '<p class="hint">Leave blank if this class has no absence limit.</p></div>' +
           '<div class="field"><label for="cf-penalty">Penalty for going over (note)</label>' +
           '<textarea id="cf-penalty" data-form="penaltyNote" placeholder="e.g. Each extra absence drops the final grade by 5%">' + esc(f.penaltyNote) + '</textarea></div>' +
+          meetingsFormHtml(f) +
           foundItemsHtml(f) +
           (wiz.formError ? '<p class="error" role="alert">' + esc(wiz.formError) + '</p>' : '') +
           '<div class="row-actions">' +
@@ -422,6 +456,33 @@
     root.innerHTML = html;
   }
 
+  // "Class times" part of the class form: which days, from when to when, and where.
+  function meetingsFormHtml(f) {
+    var html = '<fieldset class="field meet-set"><legend>Class times</legend>' +
+      '<p class="hint" style="margin-top:0">These show on your calendar every week.</p>';
+    f.meetings.forEach(function (m, i) {
+      html += '<div class="meet-row"><div class="day-picks" role="group" aria-label="Days for class time ' + (i + 1) + '">' +
+        DAY_PICK.map(function (d) {
+          return '<label class="day-pick"><input type="checkbox" data-meet="' + i + '" data-day="' + d[0] + '"' + (m.days.indexOf(d[0]) >= 0 ? ' checked' : '') +
+            ' aria-label="' + d[2] + '"><span aria-hidden="true">' + d[1] + '</span></label>';
+        }).join('') + '</div>' +
+        '<div class="meet-times">' +
+        '<label><span>From</span><input type="time" data-meet="' + i + '" data-key="start" value="' + esc(m.start) + '"></label>' +
+        '<label><span>To</span><input type="time" data-meet="' + i + '" data-key="end" value="' + esc(m.end) + '"></label>' +
+        '<label class="meet-room"><span>Room</span><input type="text" data-meet="' + i + '" data-key="location" value="' + esc(m.location) + '" placeholder="optional" autocomplete="off"></label>' +
+        '<button type="button" class="icon-btn" data-action="cf-remove-meet" data-index="' + i + '" aria-label="Remove class time ' + (i + 1) + '">×</button>' +
+        '</div></div>';
+    });
+    html += '<button type="button" class="btn btn-small" data-action="cf-add-meet">+ Add class time</button>';
+    if (f.meetings.length) {
+      html += '<div class="meet-dates">' +
+        '<label><span>First day</span><input type="date" data-form="firstDay" value="' + esc(f.firstDay) + '"></label>' +
+        '<label><span>Last day</span><input type="date" data-form="lastDay" value="' + esc(f.lastDay) + '"></label></div>' +
+        '<p class="hint">Leave the dates blank to show the class every week.</p>';
+    }
+    return html + '</fieldset>';
+  }
+
   function weightTotalText(total) {
     return Math.abs(total - 100) < 0.01
       ? 'Total: 100% ✓'
@@ -449,6 +510,16 @@
     var lower = cats.map(function (c) { return c.name.toLowerCase(); });
     if (lower.some(function (n, idx) { return lower.indexOf(n) !== idx; })) return 'Category names must be different.';
     if (cats.length && weightTotal(cats) <= 0) return 'Weights must add up to more than 0%.';
+    var meetings = [];
+    for (var j = 0; j < f.meetings.length; j++) {
+      var fm = f.meetings[j];
+      if (!fm.days.length && !fm.start && !fm.end && !String(fm.location).trim()) continue; // empty row
+      if (!fm.days.length) return 'Pick the days for each class time.';
+      if (!TIME_RE.test(fm.start)) return 'Give each class time a start time.';
+      if (fm.end && fm.end <= fm.start) return 'A class time ends before it starts.';
+      meetings.push(cleanMeeting({ days: fm.days, start: fm.start, end: fm.end, location: String(fm.location).trim(), label: fm.label }));
+    }
+    if (f.firstDay && f.lastDay && f.lastDay < f.firstDay) return 'The last day of class is before the first day.';
     var abs = String(f.absencesAllowed).trim();
     var absNum = abs === '' ? null : toNum(abs);
     if (abs !== '' && (absNum === null || absNum < 0)) return 'Absences allowed must be 0 or more (or blank).';
@@ -457,7 +528,10 @@
       name: name,
       categories: cats,
       absencesAllowed: absNum === null ? null : Math.floor(absNum),
-      penaltyNote: f.penaltyNote.trim()
+      penaltyNote: f.penaltyNote.trim(),
+      meetings: meetings,
+      firstDay: meetings.length && parseDateKey(f.firstDay) ? f.firstDay : '',
+      lastDay: meetings.length && parseDateKey(f.lastDay) ? f.lastDay : ''
     };
     var classId = f.id || uid();
     if (f.id) {
@@ -557,6 +631,9 @@
         categories: c.categories.map(function (x) { return { name: x.name, weight: x.weight }; }),
         absencesAllowed: c.absencesAllowed === null ? '' : String(c.absencesAllowed),
         penaltyNote: c.penaltyNote,
+        meetings: (c.meetings || []).map(function (m) { return { days: m.days.slice(), start: m.start, end: m.end, location: m.location, label: m.label }; }),
+        firstDay: c.firstDay || '',
+        lastDay: c.lastDay || '',
         found: null, importing: false, importError: '', importNote: '', pasteOpen: false, pasteText: ''
       };
       wiz.formError = '';
@@ -590,6 +667,20 @@
       inputs[inputs.length - 1].focus();
       return;
     }
+    if (action === 'cf-add-meet') {
+      var prev = wiz.form.meetings[wiz.form.meetings.length - 1];
+      wiz.form.meetings.push({ days: [], start: prev ? prev.start : '', end: prev ? prev.end : '', location: prev ? prev.location : '', label: '' });
+      renderWizard();
+      var picks = document.querySelectorAll('.meet-row');
+      var first = picks[picks.length - 1].querySelector('input');
+      if (first) first.focus();
+      return;
+    }
+    if (action === 'cf-remove-meet') {
+      wiz.form.meetings.splice(+el.dataset.index, 1);
+      renderWizard();
+      return;
+    }
     if (action === 'cf-remove-cat') {
       wiz.form.categories.splice(+el.dataset.index, 1);
       renderWizard();
@@ -621,6 +712,14 @@
     if (t.dataset.wiz === 'semester') wiz.semester = t.value;
     if (t.dataset.form && wiz.form) wiz.form[t.dataset.form] = t.value;
     if (t.id === 'sy-text' && wiz.form) wiz.form.pasteText = t.value;
+    if (t.dataset.meet !== undefined && wiz.form) {
+      var meet = wiz.form.meetings[+t.dataset.meet];
+      if (meet && t.dataset.day !== undefined) {
+        var dnum = +t.dataset.day;
+        meet.days = meet.days.filter(function (x) { return x !== dnum; });
+        if (t.checked) meet.days.push(dnum);
+      } else if (meet) meet[t.dataset.key] = t.value;
+    }
     if (t.dataset.found !== undefined && wiz.form && wiz.form.found) {
       var row = wiz.form.found[+t.dataset.found];
       if (row) row[t.dataset.key] = t.type === 'checkbox' ? t.checked : t.value;
@@ -641,6 +740,14 @@
       else readSyllabus(t.files[0], null);
     }
     if (t.id === 'sy-photo' && t.files && t.files.length) readSyllabusPhotos(Array.prototype.slice.call(t.files));
+    if (t.dataset.meet !== undefined && t.dataset.day !== undefined && wiz && wiz.form) { // same as on input, for older browsers
+      var meet = wiz.form.meetings[+t.dataset.meet];
+      var dnum = +t.dataset.day;
+      if (meet) {
+        meet.days = meet.days.filter(function (x) { return x !== dnum; });
+        if (t.checked) meet.days.push(dnum);
+      }
+    }
     if (t.dataset.found !== undefined && t.type === 'checkbox' && wiz && wiz.form && wiz.form.found) {
       wiz.form.found[+t.dataset.found].keep = t.checked;
       var count = wiz.form.found.filter(function (x) { return x.keep; }).length;
@@ -730,6 +837,10 @@
       f.absencesAllowed = String(c.absencesAllowed);
     }
     if (c.penaltyNote && (isNew || !f.penaltyNote.trim())) f.penaltyNote = c.penaltyNote;
+    var meets = (c.meetings || []).map(cleanMeeting).filter(Boolean);
+    if (meets.length && (isNew || !f.meetings.length)) f.meetings = meets;
+    if (c.firstDay && (isNew || !f.firstDay)) f.firstDay = c.firstDay;
+    if (c.lastDay && (isNew || !f.lastDay)) f.lastDay = c.lastDay;
 
     var names = f.categories.map(function (x) { return String(x.name).trim(); }).filter(Boolean);
     var existing = {};
@@ -747,6 +858,7 @@
     var parts = [];
     if (c.categories && c.categories.length) parts.push(c.categories.length + (c.categories.length === 1 ? ' grade category' : ' grade categories'));
     if (c.absencesAllowed !== null && c.absencesAllowed !== undefined) parts.push('an absence limit');
+    if (meets.length) parts.push('class times');
     parts.push(plural(f.found.length, 'due date'));
     f.importNote = 'Found ' + parts.join(', ') + '. Check everything below, then save.';
     f.importError = '';
@@ -971,10 +1083,10 @@
         : ' <button type="button" class="btn-link" data-action="show-done">Show done (' + done.length + ')</button>';
     }
 
-    if (state.links.length) {
-      var todayEvents = eventsOn(todayKey());
+    if (hasSchedule()) {
+      var todaySched = scheduleOn(eventsByDay(), todayKey());
       html += '<h4 class="section-label">Schedule</h4>' +
-        (todayEvents.length ? eventListHtml(todayEvents) : '<div class="empty">Nothing on your linked calendars today.</div>');
+        (todaySched.length ? scheduleListHtml(todaySched) : '<div class="empty">No classes or events today.</div>');
     }
     panel.innerHTML = html;
   }
@@ -1082,7 +1194,9 @@
       var a = absenceStatus(c);
       var absAlert = a.level === 'one' || a.level === 'zero' || a.level === 'over';
       var dates = c.absences.slice().sort();
-      html += '<div class="card class-card"><h4>' + esc(c.name) + '</h4><div class="class-stats">' +
+      html += '<div class="card class-card"><h4>' + esc(c.name) + '</h4>' +
+        (c.meetings.length ? '<ul class="meet-list">' + c.meetings.map(function (m) { return '<li>' + esc(meetingText(m)) + '</li>'; }).join('') + '</ul>' : '') +
+        '<div class="class-stats">' +
         '<div class="stat"><span class="num">' + (c.categories.length && g.current !== null ? fmtPct(g.current) : '—') + '</span>' +
         '<span class="lbl">' + (!c.categories.length ? 'Grade: add weights' : c.goal === null ? 'Grade now' : 'Grade now · goal ' + esc(fmtPct(c.goal))) + '</span></div>' +
         '<div class="stat' + (absAlert ? ' alert' : '') + '"><span class="num">' + (a.remaining === null ? '—' : Math.max(0, a.remaining)) + '</span>' +
@@ -1236,49 +1350,104 @@
   var calMonth = null; // Date set to the 1st of the shown month
   var calSelected = todayKey();
 
-  function renderCalendar() {
-    var panel = $('#panel-calendar');
-    var now = new Date();
-    if (!calMonth) calMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  var CAL_VIEW_KEY = 'stayAhead.calView';
+  var calView = (function () {
+    try { var v = localStorage.getItem(CAL_VIEW_KEY); return v === 'week' || v === 'day' ? v : 'month'; } catch (e) { return 'month'; }
+  })();
+  var HOUR_PX = 48; // height of one hour in the day and week views
 
+  function setCalView(v) {
+    calView = v;
+    try { localStorage.setItem(CAL_VIEW_KEY, v); } catch (e) { /* ignore */ }
+  }
+
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+
+  function itemsByDay() {
     var byDay = {};
     state.items.forEach(function (it) {
       var key = it.due.slice(0, 10);
       (byDay[key] = byDay[key] || []).push(it);
     });
+    return byDay;
+  }
+
+  function renderCalendar() {
+    var panel = $('#panel-calendar');
+    var now = new Date();
+    if (!calMonth) calMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    if (!parseDateKey(calSelected)) calSelected = todayKey();
+    var byDay = itemsByDay();
     var evByDay = eventsByDay();
+    var sel = parseDateKey(calSelected);
 
-    var first = new Date(calMonth.getFullYear(), calMonth.getMonth(), 1);
-    var start = new Date(first);
-    start.setDate(1 - first.getDay());
-    var monthLabel = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    var title;
+    if (calView === 'month') title = calMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    else if (calView === 'week') {
+      var ws = addDays(sel, -sel.getDay());
+      var we = addDays(ws, 6);
+      title = ws.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' – ' +
+        we.toLocaleDateString(undefined, ws.getMonth() === we.getMonth() ? { day: 'numeric' } : { month: 'short', day: 'numeric' });
+    } else title = sel.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+    var unit = calView === 'month' ? 'month' : calView === 'week' ? 'week' : 'day';
 
-    var html = '<div class="cal-head">' +
-      '<button type="button" class="btn btn-small" data-action="cal-prev" aria-label="Previous month">‹</button>' +
-      '<h3 aria-live="polite">' + esc(monthLabel) + '</h3>' +
-      '<button type="button" class="btn btn-small" data-action="cal-next" aria-label="Next month">›</button></div>' +
-      '<div class="cal-grid">';
-    var dows = [];
-    for (var k = 0; k < 7; k++) {
-      var dd = new Date(start);
-      dd.setDate(start.getDate() + k);
-      dows.push(dd.toLocaleDateString(undefined, { weekday: 'narrow' }));
+    var html = '<div class="view-pick" role="group" aria-label="Calendar view">' +
+      [['month', 'Month'], ['week', 'Week'], ['day', 'Day']].map(function (v) {
+        return '<button type="button" class="seg' + (v[0] === calView ? ' on' : '') + '" data-action="cal-view" data-view="' + v[0] +
+          '" aria-pressed="' + (v[0] === calView) + '">' + v[1] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="cal-head">' +
+      '<button type="button" class="btn btn-small" data-action="cal-prev" aria-label="Previous ' + unit + '">‹</button>' +
+      '<h3 aria-live="polite">' + esc(title) + '</h3>' +
+      '<button type="button" class="btn btn-small" data-action="cal-today">Today</button>' +
+      '<button type="button" class="btn btn-small" data-action="cal-next" aria-label="Next ' + unit + '">›</button></div>';
+
+    if (calView === 'month') html += monthHtml(byDay, evByDay, now);
+    else if (calView === 'week') html += weekHtml(byDay, evByDay, now);
+    else html += dayHtml(byDay, evByDay, now);
+
+    if (!hasSchedule()) {
+      html += '<p class="small muted">Add your class times on <a href="classes.html">Classes</a> (edit a class or upload its syllabus) to see them here.</p>';
     }
-    html += dows.map(function (d) { return '<div class="cal-dow" aria-hidden="true">' + esc(d) + '</div>'; }).join('');
+    var exportOpen = panel.querySelector('.export-box[open]');
+    var oldScroll = panel.querySelector('.tg-scroll');
+    var place = calView + calSelected;
+    var keepTop = oldScroll && calScrollKey === place ? oldScroll.scrollTop : null;
+    html += exportBoxHtml(!!exportOpen);
+    panel.innerHTML = html;
+    calScrollKey = place;
+    var sc = panel.querySelector('.tg-scroll');
+    if (sc) {
+      if (keepTop !== null) sc.scrollTop = keepTop;
+      else {
+        var firstBlock = sc.querySelector('.blk, .now-line');
+        if (firstBlock) sc.scrollTop = Math.max(0, firstBlock.offsetTop - HOUR_PX / 2);
+      }
+    }
+  }
+  var calScrollKey = '';
 
+  function monthHtml(byDay, evByDay, now) {
+    var first = new Date(calMonth.getFullYear(), calMonth.getMonth(), 1);
+    var start = addDays(first, -first.getDay());
+    var html = '<div class="cal-grid">';
+    for (var k = 0; k < 7; k++) {
+      html += '<div class="cal-dow" aria-hidden="true">' + esc(addDays(start, k).toLocaleDateString(undefined, { weekday: 'narrow' })) + '</div>';
+    }
     for (var i = 0; i < 42; i++) {
-      var day = new Date(start);
-      day.setDate(start.getDate() + i);
+      var day = addDays(start, i);
       var key = dateKey(day);
       var items = byDay[key] || [];
-      var evs = evByDay[key] || [];
+      var sched = scheduleOn(evByDay, key);
       var cls = 'cal-day' + (day.getMonth() !== first.getMonth() ? ' other' : '') +
         (key === todayKey() ? ' today' : '') + (key === calSelected ? ' selected' : '');
       var dots = items.slice(0, 4).map(function (it) {
         var overdue = !it.done && parseDue(it.due) < now;
         return '<span class="dot' + (it.done ? ' grey' : overdue ? ' red' : '') + '"></span>';
-      }).join('') + evs.slice(0, Math.max(0, 4 - items.length)).map(function () { return '<span class="dot blue"></span>'; }).join('');
-      var label = fmtDay(day) + (items.length ? ', ' + plural(items.length, 'item') : '') + (evs.length ? ', ' + plural(evs.length, 'event') : '');
+      }).join('') + sched.slice(0, Math.max(0, 4 - items.length)).map(function (x) {
+        return '<span class="dot ' + (x.kind === 'class' ? 'green' : 'blue') + '"></span>';
+      }).join('');
+      var label = fmtDay(day) + (items.length ? ', ' + plural(items.length, 'item') : '') + (sched.length ? ', ' + plural(sched.length, 'event') : '');
       html += '<button type="button" class="' + cls + '" data-action="cal-day" data-date="' + key + '" aria-label="' + esc(label) + '"' +
         (key === calSelected ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' +
         '<span>' + day.getDate() + '</span><span class="dots">' + dots + '</span></button>';
@@ -1287,28 +1456,235 @@
 
     var selItems = sortedItems(byDay[calSelected] || []);
     var selDate = parseDateKey(calSelected);
-    html += '<div class="day-list"><h4>' + esc(selDate ? selDate.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : '') + '</h4>' +
+    html += '<div class="day-list"><div class="day-list-head"><h4>' + esc(selDate.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })) + '</h4>' +
+      '<button type="button" class="btn-link" data-action="cal-open-day" data-date="' + calSelected + '">Open day</button></div>' +
       (selItems.length ? '<ul class="items">' + selItems.map(function (it) { return itemHtml(it, now); }).join('') + '</ul>'
         : '<p class="muted">Nothing due this day.</p>');
-    var selEvents = evByDay[calSelected] || [];
-    if (selEvents.length) html += '<h4 class="sched-title">Schedule</h4>' + eventListHtml(selEvents);
-    html += '</div>';
-    if (!state.links.length) {
-      html += '<p class="small muted">Want work shifts or Canvas here too? Link a calendar on <a href="classes.html">Classes</a>.</p>';
+    var selSched = scheduleOn(evByDay, calSelected);
+    if (selSched.length) html += '<h4 class="sched-title">Schedule</h4>' + scheduleListHtml(selSched);
+    return html + '</div>';
+  }
+
+  function weekDays(byDay, evByDay) {
+    var sel = parseDateKey(calSelected);
+    var start = addDays(sel, -sel.getDay());
+    var days = [];
+    for (var i = 0; i < 7; i++) {
+      var d = addDays(start, i);
+      var key = dateKey(d);
+      days.push({ date: d, key: key, items: sortedItems(byDay[key] || []), sched: scheduleOn(evByDay, key) });
+    }
+    return days;
+  }
+
+  function weekHtml(byDay, evByDay, now) {
+    var days = weekDays(byDay, evByDay);
+    // Big screens: a time grid. Phones: one row per day, which is easier to read.
+    var list = '<div class="week-list">' + days.map(function (d) {
+      var open = d.items.length || d.sched.length;
+      return '<section class="week-day' + (d.key === todayKey() ? ' is-today' : '') + '">' +
+        '<button type="button" class="week-day-head" data-action="cal-open-day" data-date="' + d.key + '">' +
+        esc(d.date.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })) + '<span aria-hidden="true">›</span></button>' +
+        (d.items.length ? '<ul class="items">' + d.items.map(function (it) { return itemHtml(it, now); }).join('') + '</ul>' : '') +
+        (d.sched.length ? scheduleListHtml(d.sched) : '') +
+        (open ? '' : '<p class="muted small">Nothing planned.</p>') + '</section>';
+    }).join('') + '</div>';
+    return '<div class="week-grid">' + timeGridHtml(days, now, true) + '</div>' + list;
+  }
+
+  function dayHtml(byDay, evByDay, now) {
+    var key = calSelected;
+    var day = { date: parseDateKey(key), key: key, items: sortedItems(byDay[key] || []), sched: scheduleOn(evByDay, key) };
+    var html = '<h4 class="section-label">Due</h4>' +
+      (day.items.length ? '<ul class="items">' + day.items.map(function (it) { return itemHtml(it, now); }).join('') + '</ul>'
+        : '<p class="muted">Nothing due this day.</p>');
+    html += '<h4 class="section-label">Schedule</h4>' + timeGridHtml([day], now, false);
+    return html;
+  }
+
+  // Hours down the side, one column per day, classes and events placed at their times.
+  // In the week view (showDue) deadlines sit in a strip at the top of each day.
+  function timeGridHtml(days, now, showDue) {
+    var startMin = 8 * 60;
+    var endMin = 18 * 60;
+    days.forEach(function (d) {
+      d.blocks = [];
+      d.allDay = [];
+      var dayStart = d.date.getTime();
+      d.sched.forEach(function (x) {
+        if (x.allDay) { d.allDay.push(x); return; }
+        var s = Math.max(0, Math.round((x.start - dayStart) / 60000));
+        var e = Math.min(1440, Math.round((x.end - dayStart) / 60000));
+        if (e - s < 30) e = Math.min(1440, s + 30);
+        if (e <= s) return;
+        d.blocks.push({ x: x, s: s, e: e });
+        startMin = Math.min(startMin, Math.floor(s / 60) * 60);
+        endMin = Math.max(endMin, Math.ceil(e / 60) * 60);
+      });
+      layoutBlocks(d.blocks);
+    });
+    var height = (endMin - startMin) / 60 * HOUR_PX;
+    var cols = 'grid-template-columns:3.4rem repeat(' + days.length + ',minmax(0,1fr))';
+    var t = function (d) { return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
+
+    var html = '<div class="tg' + (days.length > 1 ? ' tg-week' : '') + '">';
+    if (days.length > 1) {
+      html += '<div class="tg-row tg-heads" style="' + cols + '"><div></div>' + days.map(function (d) {
+        return '<button type="button" class="tg-head' + (d.key === todayKey() ? ' today' : '') + '" data-action="cal-open-day" data-date="' + d.key + '"' +
+          ' aria-label="Open ' + esc(d.date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })) + '">' +
+          '<span class="tg-dow">' + esc(d.date.toLocaleDateString(undefined, { weekday: 'short' })) + '</span>' +
+          '<span class="tg-num">' + d.date.getDate() + '</span></button>';
+      }).join('') + '</div>';
+    }
+    var anyStrip = days.some(function (d) { return d.allDay.length || (showDue && d.items.length); });
+    if (anyStrip) {
+      html += '<div class="tg-row tg-strip" style="' + cols + '"><div class="tg-gutter-label">' + (showDue ? 'Due' : 'All day') + '</div>' + days.map(function (d) {
+        return '<div class="tg-strip-cell">' +
+          (showDue ? d.items.map(function (it) {
+            var due = parseDue(it.due);
+            var overdue = !it.done && due < now;
+            return '<div class="chip' + (it.done ? ' done' : overdue ? ' overdue' : '') + '" title="' + esc(it.title + ' · ' + className(it) + ' · ' + fmtDue(due)) + '">' +
+              '<span class="chip-time">' + esc(t(due)) + '</span> ' + esc(it.title) + '</div>';
+          }).join('') : '') +
+          d.allDay.map(function (x) { return '<div class="chip ev" title="' + esc(x.title) + '">' + esc(x.title) + '</div>'; }).join('') +
+          '</div>';
+      }).join('') + '</div>';
     }
 
-    html += '<details class="export-box"><summary>Put these on your phone’s calendar</summary>' +
-      '<p class="small">Download a calendar file with all your assignments and personal deadlines. Each one gets two reminders: 1 day before and 1 hour before.</p>' +
+    html += '<div class="tg-scroll"><div class="tg-row tg-body" style="' + cols + '">';
+    html += '<div class="tg-hours" style="height:' + height + 'px">';
+    for (var m = startMin; m < endMin; m += 60) {
+      html += '<span style="top:' + ((m - startMin) / 60 * HOUR_PX) + 'px">' + esc(new Date(2000, 0, 1, m / 60).toLocaleTimeString(undefined, { hour: 'numeric' })) + '</span>';
+    }
+    html += '</div>';
+    days.forEach(function (d) {
+      html += '<div class="tg-col' + (d.key === todayKey() ? ' today' : '') + '" style="height:' + height + 'px;background-size:100% ' + HOUR_PX + 'px">';
+      d.blocks.forEach(function (b) {
+        var x = b.x;
+        var top = (b.s - startMin) / 60 * HOUR_PX;
+        var h = Math.max(20, (b.e - b.s) / 60 * HOUR_PX - 2);
+        var when = t(x.start) + (x.hasEnd ? '–' + t(x.end) : '');
+        html += '<div class="blk ' + (x.kind === 'class' ? 'is-class' : 'is-event') + '" style="top:' + top + 'px;height:' + h + 'px;left:calc(' +
+          (b.lane / b.lanes * 100) + '% + 1px);width:calc(' + (100 / b.lanes) + '% - 3px)" title="' + esc(x.title + ' · ' + when + (x.meta ? ' · ' + x.meta : '')) + '">' +
+          '<span class="blk-title">' + esc(x.title) + '</span><span class="blk-meta">' + esc(when) + (x.meta ? ' · ' + esc(x.meta) : '') + '</span></div>';
+      });
+      if (d.key === todayKey()) {
+        var nowMin = now.getHours() * 60 + now.getMinutes();
+        if (nowMin >= startMin && nowMin <= endMin) {
+          html += '<div class="now-line" style="top:' + ((nowMin - startMin) / 60 * HOUR_PX) + 'px" aria-hidden="true"></div>';
+        }
+      }
+      html += '</div>';
+    });
+    html += '</div></div>';
+    if (days.length === 1 && !days[0].blocks.length && !days[0].allDay.length) {
+      html += '<p class="muted small tg-empty">No classes or events this day.</p>';
+    }
+    return html + '</div>';
+  }
+
+  // Side by side lanes for things that overlap.
+  function layoutBlocks(blocks) {
+    blocks.sort(function (a, b) { return a.s - b.s || b.e - a.e; });
+    var group = null;
+    var groupEnd = -1;
+    blocks.forEach(function (b) {
+      if (!group || b.s >= groupEnd) { group = { lanes: [], items: [] }; groupEnd = -1; }
+      var lane = -1;
+      for (var i = 0; i < group.lanes.length; i++) if (group.lanes[i] <= b.s) { lane = i; break; }
+      if (lane < 0) { lane = group.lanes.length; group.lanes.push(0); }
+      group.lanes[lane] = b.e;
+      b.lane = lane;
+      b.group = group;
+      group.items.push(b);
+      groupEnd = Math.max(groupEnd, b.e);
+    });
+    blocks.forEach(function (b) { b.lanes = b.group.lanes.length; delete b.group; });
+  }
+
+  // Class meetings on one day.
+  function classesOn(day) {
+    var key = dateKey(day);
+    var dow = day.getDay();
+    var out = [];
+    state.classes.forEach(function (c) {
+      if (!c.meetings.length || (c.firstDay && key < c.firstDay) || (c.lastDay && key > c.lastDay)) return;
+      c.meetings.forEach(function (m) {
+        if (m.days.indexOf(dow) < 0) return;
+        var s = minutes(m.start);
+        var e = m.end ? minutes(m.end) : s + 60;
+        out.push({
+          kind: 'class',
+          title: c.name + (m.label ? ' ' + m.label : ''),
+          start: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, s),
+          end: new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, e),
+          allDay: false,
+          hasEnd: !!m.end,
+          meta: m.location
+        });
+      });
+    });
+    return out;
+  }
+
+  // Everything scheduled on a day: class times plus linked-calendar events, in time order.
+  function scheduleOn(evByDay, key) {
+    var list = classesOn(parseDateKey(key)).concat((evByDay[key] || []).map(function (x) {
+      var e = x.e;
+      return {
+        kind: 'event', title: e.title, start: eventStart(e), end: eventEnd(e), allDay: e.allDay, hasEnd: e.end !== e.start,
+        meta: linkName(x.link) + (e.location ? ' · ' + e.location : '')
+      };
+    }));
+    list.sort(function (a, b) {
+      if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
+      return a.start - b.start;
+    });
+    return list;
+  }
+
+  function hasSchedule() {
+    return state.links.length > 0 || state.classes.some(function (c) { return c.meetings.length > 0; });
+  }
+
+  function scheduleListHtml(list) {
+    var t = function (d) { return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
+    return '<ul class="events">' + list.map(function (x) {
+      var when = x.allDay ? 'All day' : t(x.start) + (x.hasEnd ? '–' + t(x.end) : '');
+      return '<li class="event' + (x.kind === 'class' ? ' is-class' : '') + '"><span class="event-time">' + esc(when) + '</span>' +
+        '<span class="event-body"><span class="event-title">' + esc(x.title) + '</span>' +
+        (x.meta ? '<span class="item-meta">' + esc(x.meta) + '</span>' : '') + '</span></li>';
+    }).join('') + '</ul>';
+  }
+
+  function exportBoxHtml(open) {
+    var anyMeetings = state.classes.some(function (c) { return c.meetings.length; });
+    return '<details class="export-box"' + (open ? ' open' : '') + '><summary>Put these on your phone’s calendar</summary>' +
+      '<p class="small">Download one calendar file with your deadlines' + (anyMeetings ? ' and class times' : '') +
+      '. Deadlines get two reminders: 1 day before and 1 hour before.</p>' +
+      (anyMeetings ? '<label class="check-inline"><input type="checkbox" id="ics-classes" checked> Include class times (repeat every week)</label>' : '') +
       '<label class="check-inline"><input type="checkbox" id="ics-skip-done"> Leave out completed items</label>' +
       (state.items.some(function (it) { return it.src; })
         ? '<label class="check-inline"><input type="checkbox" id="ics-skip-linked" checked> Leave out things from linked calendars (they’re already in those apps)</label>' : '') +
-      '<div class="row-actions" style="margin-top:.4rem"><button type="button" class="btn btn-primary" data-action="export-ics">Download calendar (.ics)</button></div>' +
-      '<p class="small muted" style="margin-top:.75rem">iPhone/Mac: open the file and choose <strong>Add All</strong>. ' +
-      'Google Calendar: on a computer, open calendar.google.com, then <strong>Settings → Import &amp; export → Import</strong> and pick the file (Google may not keep the reminders). ' +
-      'Outlook: <strong>Add calendar → Upload from file</strong> ' +
-      '(or double-click the file in Outlook for Windows). Re-importing after changes may create duplicates in some apps.</p></details>';
-
-    panel.innerHTML = html;
+      '<div class="row-actions" style="margin-top:.4rem"><button type="button" class="btn btn-primary" data-action="export-ics">Download calendar file</button></div>' +
+      '<h4 class="how-title">Then add it to your calendar</h4>' +
+      '<div class="how-grid">' +
+      '<div class="how"><h5>iPhone or Mac</h5><ol>' +
+      '<li>Open the file you downloaded.</li>' +
+      '<li>Tap <strong>Add All</strong>.</li></ol></div>' +
+      '<div class="how"><h5>Google Calendar</h5><p class="small muted">Use a computer for this one.</p><ol>' +
+      '<li>Go to <strong>calendar.google.com</strong>.</li>' +
+      '<li>Click the gear, then <strong>Settings</strong>.</li>' +
+      '<li>Click <strong>Import &amp; export</strong> on the left.</li>' +
+      '<li>Pick the file, then click <strong>Import</strong>.</li></ol>' +
+      '<p class="small muted">Google may drop the reminders.</p></div>' +
+      '<div class="how"><h5>Outlook</h5><ol>' +
+      '<li>Click <strong>Add calendar</strong>.</li>' +
+      '<li>Click <strong>Upload from file</strong>.</li>' +
+      '<li>Pick the file, then click <strong>Import</strong>.</li></ol>' +
+      '<p class="small muted">On a Windows PC you can just double-click the file.</p></div>' +
+      '</div>' +
+      '<p class="small muted">Downloading again later? Delete the old events first, or you may see doubles.</p></details>';
   }
 
   // ---------------------------------------------------------------- connected apps (calendar links)
@@ -1555,7 +1931,7 @@
     var c = guessClass(course);
     if (c) return c.id;
     if (!create) return PERSONAL;
-    c = { id: uid(), name: shortCourseName(course), categories: [], absencesAllowed: null, penaltyNote: '', absences: [], goal: null };
+    c = { id: uid(), name: shortCourseName(course), categories: [], absencesAllowed: null, penaltyNote: '', absences: [], goal: null, meetings: [], firstDay: '', lastDay: '' };
     state.classes.push(c);
     state.setupComplete = true;
     createdClasses++;
@@ -1712,19 +2088,6 @@
     return byDay;
   }
 
-  function eventsOn(key) { return eventsByDay()[key] || []; }
-
-  function eventListHtml(list) {
-    var t = function (d) { return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
-    return '<ul class="events">' + list.map(function (x) {
-      var e = x.e;
-      var when = e.allDay ? 'All day' : t(eventStart(e)) + (e.end !== e.start ? '–' + t(eventEnd(e)) : '');
-      return '<li class="event"><span class="event-time">' + esc(when) + '</span>' +
-        '<span class="event-body"><span class="event-title">' + esc(e.title) + '</span>' +
-        '<span class="item-meta">' + esc(linkName(x.link)) + (e.location ? ' · ' + esc(e.location) : '') + '</span></span></li>';
-    }).join('') + '</ul>';
-  }
-
   // ---------------------------------------------------------------- .ics export
 
   function icsEscape(text) {
@@ -1764,7 +2127,48 @@
       pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + pad(d.getUTCSeconds()) + 'Z';
   }
 
-  function buildIcs(items) {
+  function icsLocal(d) {
+    return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + 'T' + pad(d.getHours()) + pad(d.getMinutes()) + '00';
+  }
+
+  var ICS_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+  // One weekly repeating event per class time. Times are "floating" (no time zone), so each
+  // calendar app shows them at the same clock time the student typed.
+  function meetingEvents(classes, stamp) {
+    var lines = [];
+    classes.forEach(function (c) {
+      var from = parseDateKey(c.firstDay) || (function () { var t = new Date(); return addDays(new Date(t.getFullYear(), t.getMonth(), t.getDate()), -t.getDay()); })();
+      var until = parseDateKey(c.lastDay) || addDays(from, 16 * 7 - 1); // no last day given: one 16-week semester
+      c.meetings.forEach(function (m, i) {
+        var first = from;
+        for (var k = 0; k < 7 && m.days.indexOf(first.getDay()) < 0; k++) first = addDays(first, 1);
+        if (first > until) return;
+        var s = minutes(m.start);
+        var e = m.end ? minutes(m.end) : s + 60;
+        var start = new Date(first.getFullYear(), first.getMonth(), first.getDate(), 0, s);
+        var end = new Date(first.getFullYear(), first.getMonth(), first.getDate(), 0, e);
+        var summary = c.name + (m.label ? ' ' + m.label : '');
+        lines.push(
+          'BEGIN:VEVENT',
+          'UID:' + icsEscape(c.id + '-time-' + i) + '@stay-ahead',
+          'DTSTAMP:' + stamp,
+          'DTSTART:' + icsLocal(start),
+          'DTEND:' + icsLocal(end),
+          'RRULE:FREQ=WEEKLY;BYDAY=' + m.days.map(function (d) { return ICS_DAYS[d]; }).join(',') +
+            ';UNTIL=' + dateKey(until).replace(/-/g, '') + 'T235959',
+          'SUMMARY:' + icsEscape(summary),
+          (m.location ? 'LOCATION:' + icsEscape(m.location) : ''),
+          'DESCRIPTION:' + icsEscape('Class time\nFrom Stay Ahead'),
+          'CATEGORIES:' + icsEscape(c.name),
+          'END:VEVENT'
+        );
+      });
+    });
+    return lines.filter(Boolean);
+  }
+
+  function buildIcs(items, classes) {
     var stamp = icsUtc(new Date());
     var lines = [
       'BEGIN:VCALENDAR',
@@ -1804,6 +2208,7 @@
         'END:VEVENT'
       );
     });
+    lines = lines.concat(meetingEvents(classes || [], stamp));
     lines.push('END:VCALENDAR');
     return lines.map(icsFold).join('\r\n') + '\r\n';
   }
@@ -1827,10 +2232,13 @@
   function exportIcs() {
     var skipDone = $('#ics-skip-done') && $('#ics-skip-done').checked;
     var skipLinked = $('#ics-skip-linked') && $('#ics-skip-linked').checked;
+    var withClasses = $('#ics-classes') && $('#ics-classes').checked;
     var items = sortedItems(state.items.filter(function (it) { return !(skipDone && it.done) && !(skipLinked && it.src); }));
-    if (!items.length) { toast('There’s nothing to export yet. Add a deadline first.'); return; }
-    download('stay-ahead-' + slug(state.semester) + '.ics', buildIcs(items), 'text/calendar;charset=utf-8');
-    toast('Calendar file downloaded with ' + plural(items.length, 'event') + '.');
+    var classes = withClasses ? state.classes.filter(function (c) { return c.meetings.length; }) : [];
+    if (!items.length && !classes.length) { toast('There’s nothing to export yet. Add a deadline first.'); return; }
+    download('stay-ahead-' + slug(state.semester) + '.ics', buildIcs(items, classes), 'text/calendar;charset=utf-8');
+    toast('Calendar file downloaded' + (items.length ? ' with ' + plural(items.length, 'deadline') : '') +
+      (classes.length ? (items.length ? ' and ' : ' with ') + 'class times for ' + plural(classes.length, 'class') : '') + '.');
   }
 
   // ---------------------------------------------------------------- backup
@@ -1940,8 +2348,42 @@
       return;
     }
     if (action === 'cal-prev' || action === 'cal-next') {
-      calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + (action === 'cal-next' ? 1 : -1), 1);
+      var step = action === 'cal-next' ? 1 : -1;
+      if (calView === 'month') {
+        calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + step, 1);
+      } else {
+        var moved = addDays(parseDateKey(calSelected), step * (calView === 'week' ? 7 : 1));
+        calSelected = dateKey(moved);
+        calMonth = new Date(moved.getFullYear(), moved.getMonth(), 1);
+      }
       renderCalendar();
+      return;
+    }
+    if (action === 'cal-today') {
+      var nowDay = new Date();
+      calSelected = todayKey();
+      calMonth = new Date(nowDay.getFullYear(), nowDay.getMonth(), 1);
+      renderCalendar();
+      return;
+    }
+    if (action === 'cal-view') {
+      setCalView(el.dataset.view);
+      if (calView === 'month') {
+        var sd = parseDateKey(calSelected);
+        calMonth = new Date(sd.getFullYear(), sd.getMonth(), 1);
+      }
+      renderCalendar();
+      var on = document.querySelector('[data-action="cal-view"][data-view="' + calView + '"]');
+      if (on) on.focus();
+      return;
+    }
+    if (action === 'cal-open-day') {
+      calSelected = el.dataset.date;
+      var od = parseDateKey(calSelected);
+      calMonth = new Date(od.getFullYear(), od.getMonth(), 1);
+      setCalView('day');
+      renderCalendar();
+      $('#panel-calendar').scrollIntoView({ block: 'start' });
       return;
     }
     if (action === 'cal-day') {
