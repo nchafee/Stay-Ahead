@@ -125,7 +125,7 @@
   // ---------------------------------------------------------------- storage
 
   function blankState() {
-    return { version: 1, semester: '', classes: [], items: [], links: [], setupComplete: false, started: false };
+    return { version: 1, semester: '', classes: [], items: [], links: [], setupComplete: false, started: false, reminders: { on: false, time: '19:00' } };
   }
 
   // Cleans up any data (from storage or an imported file) into a safe shape.
@@ -135,6 +135,9 @@
     s.semester = str(raw.semester);
     s.setupComplete = !!raw.setupComplete;
     s.started = !!raw.started; // set once the student skips the first-visit question
+    // Night-before reminders: on/off and the time of day ("HH:MM").
+    var rem = raw.reminders && typeof raw.reminders === 'object' ? raw.reminders : {};
+    s.reminders = { on: !!rem.on, time: TIME_RE.test(rem.time) ? rem.time : '19:00' };
 
     var seen = {};
     s.classes = (Array.isArray(raw.classes) ? raw.classes : [])
@@ -1056,6 +1059,11 @@
     var overdue = open.filter(function (it) { return parseDue(it.due) < now; }).length;
     var notes = [];
     if (overdue) notes.push('<div class="callout callout-bad"><p>' + plural(overdue, 'thing') + ' overdue.</p></div>');
+    var tomorrow = dueTomorrow();
+    if (tomorrow.length) {
+      notes.push('<div class="callout callout-warn"><p>Due tomorrow: ' + tomorrow.slice(0, 3).map(function (it) { return esc(it.title); }).join(', ') +
+        (tomorrow.length > 3 ? ' and ' + (tomorrow.length - 3) + ' more' : '') + '.</p></div>');
+    }
     state.classes.forEach(function (c) {
       var st = absenceStatus(c);
       if (st.level === 'one') notes.push('<div class="callout callout-warn"><p>Heads up: 1 absence left in ' + esc(c.name) + '.</p></div>');
@@ -1088,6 +1096,7 @@
       html += '<h4 class="section-label">Schedule</h4>' +
         (todaySched.length ? scheduleListHtml(todaySched) : '<div class="empty">No classes or events today.</div>');
     }
+    html += remindBoxHtml(!!panel.querySelector('.remind-box[open]'));
     panel.innerHTML = html;
   }
 
@@ -1136,6 +1145,111 @@
     toast('Added “' + title + '”.');
     var t = $('#qa-title');
     if (t) t.focus();
+  }
+
+  // ---------------------------------------------------------------- reminders
+  // The night before something is due, at the time the student picks, a notification
+  // lists what's due tomorrow. Browsers only allow this while Stay Ahead is open in a tab
+  // (or installed as an app), so the calendar file also gets a night-before alarm for
+  // reminders that work with the site closed.
+
+  var REMINDED_KEY = 'stayAhead.remindedFor'; // the date the last reminder went out
+  var REMIND_TIMES = ['17:00', '18:00', '19:00', '20:00', '21:00', '22:00'];
+
+  function canNotify() { return 'Notification' in window; }
+
+  function remindersOn() {
+    return state.reminders.on && canNotify() && Notification.permission === 'granted';
+  }
+
+  function dueTomorrow() {
+    var t = new Date();
+    var key = dateKey(new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1));
+    return sortedItems(state.items.filter(function (it) { return !it.done && it.due.slice(0, 10) === key; }));
+  }
+
+  function remindBoxHtml(open) {
+    var r = state.reminders;
+    var on = remindersOn();
+    var times = REMIND_TIMES.indexOf(r.time) >= 0 ? REMIND_TIMES : REMIND_TIMES.concat(r.time).sort();
+    var html = '<details class="export-box remind-box"' + (open ? ' open' : '') + '><summary>Reminders: ' +
+      (on ? 'on, ' + esc(fmtTime(r.time)) + ' the night before' : 'off') + '</summary>' +
+      '<p class="small">Get a heads-up the night before something is due.</p>';
+    if (!canNotify()) {
+      return html + '<p class="small">This browser can’t show reminders from a website. Put your deadlines on your phone’s calendar instead, and it will remind you the night before.</p>' +
+        '<a class="btn btn-primary" href="calendar.html#export">Get the calendar file</a></details>';
+    }
+    html += '<div class="remind-row"><label for="remind-time">Remind me at</label><select id="remind-time">' +
+      times.map(function (t) { return '<option value="' + t + '"' + (t === r.time ? ' selected' : '') + '>' + esc(fmtTime(t)) + '</option>'; }).join('') +
+      '</select>';
+    if (Notification.permission === 'denied') {
+      html += '</div><p class="small">Notifications are blocked for this site. Allow them in your browser’s site settings, then come back.</p>';
+    } else {
+      html += on
+        ? '<button type="button" class="btn" data-action="remind-off">Turn off</button></div>'
+        : '<button type="button" class="btn btn-red" data-action="remind-on">Turn on</button></div>';
+    }
+    return html + '<p class="small muted">These pop up when Stay Ahead is open in a tab. For reminders with the site closed, ' +
+      '<a href="calendar.html#export">put your deadlines on your phone’s calendar</a>.</p></details>';
+  }
+
+  function turnOnReminders() {
+    var done = false;
+    var after = function (perm) {
+      if (done) return;
+      done = true;
+      if (perm === 'granted') {
+        state.reminders.on = true;
+        save();
+        registerWorker();
+        toast('Reminders on. You’ll hear from Stay Ahead at ' + fmtTime(state.reminders.time) + ' the night before.');
+        checkReminders();
+      } else {
+        toast('Reminders need notifications. Allow them for this site to turn reminders on.');
+      }
+      renderHome();
+    };
+    try {
+      var p = Notification.requestPermission(after); // older Safari uses the callback
+      if (p && p.then) p.then(after);
+    } catch (e) { after('default'); }
+  }
+
+  function registerWorker() {
+    if (!('serviceWorker' in navigator) || location.protocol === 'file:') return null;
+    return navigator.serviceWorker.register('sw.js').catch(function () { return null; });
+  }
+
+  function showNotice(title, body, tag) {
+    var opts = { body: body, tag: tag };
+    var plain = function () { try { new Notification(title, opts); } catch (e) { /* not allowed here */ } };
+    // Android needs the service worker to show a notification; desktop works either way.
+    if (!('serviceWorker' in navigator)) { plain(); return; }
+    navigator.serviceWorker.getRegistration().then(function (reg) {
+      if (reg && reg.showNotification) reg.showNotification(title, opts).catch(plain);
+      else plain();
+    }, plain);
+  }
+
+  // Runs on load and every minute. Sends at most one reminder per evening, across tabs.
+  function checkReminders() {
+    if (!remindersOn()) return;
+    var now = new Date();
+    if (now.getHours() * 60 + now.getMinutes() < minutes(state.reminders.time)) return;
+    var today = todayKey();
+    var last = null;
+    try { last = localStorage.getItem(REMINDED_KEY); } catch (e) { /* ignore */ }
+    if (last === today) return;
+    var list = dueTomorrow();
+    if (!list.length) return;
+    try { localStorage.setItem(REMINDED_KEY, today); } catch (e) { /* ignore */ }
+    var line = function (it) {
+      return it.title + ' · ' + (it.classId ? className(it) + ' · ' : '') + parseDue(it.due).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    };
+    var title = list.length === 1 ? 'Due tomorrow: ' + list[0].title : plural(list.length, 'thing') + ' due tomorrow';
+    var body = list.length === 1 ? line(list[0]).slice(list[0].title.length + 3)
+      : list.slice(0, 4).map(line).join('\n') + (list.length > 4 ? '\n+ ' + (list.length - 4) + ' more' : '');
+    showNotice(title, body, 'stay-ahead-' + today);
   }
 
   // ---------------------------------------------------------------- shared lists
@@ -1413,8 +1527,12 @@
     var oldScroll = panel.querySelector('.tg-scroll');
     var place = calView + calSelected;
     var keepTop = oldScroll && calScrollKey === place ? oldScroll.scrollTop : null;
-    html += exportBoxHtml(!!exportOpen);
+    html += exportBoxHtml(!!exportOpen || openExportOnce);
     panel.innerHTML = html;
+    if (openExportOnce) {
+      openExportOnce = false;
+      panel.querySelector('.export-box').scrollIntoView({ block: 'start' });
+    }
     calScrollKey = place;
     var sc = panel.querySelector('.tg-scroll');
     if (sc) {
@@ -1426,6 +1544,7 @@
     }
   }
   var calScrollKey = '';
+  var openExportOnce = location.hash === '#export'; // from the reminders box on Today
 
   function monthHtml(byDay, evByDay, now) {
     var first = new Date(calMonth.getFullYear(), calMonth.getMonth(), 1);
@@ -1661,7 +1780,7 @@
     var anyMeetings = state.classes.some(function (c) { return c.meetings.length; });
     return '<details class="export-box"' + (open ? ' open' : '') + '><summary>Put these on your phone’s calendar</summary>' +
       '<p class="small">Download one calendar file with your deadlines' + (anyMeetings ? ' and class times' : '') +
-      '. Deadlines get two reminders: 1 day before and 1 hour before.</p>' +
+      '. Deadlines get two reminders: the night before at ' + esc(fmtTime(state.reminders.time)) + ' and 1 hour before.</p>' +
       (anyMeetings ? '<label class="check-inline"><input type="checkbox" id="ics-classes" checked> Include class times (repeat every week)</label>' : '') +
       '<label class="check-inline"><input type="checkbox" id="ics-skip-done"> Leave out completed items</label>' +
       (state.items.some(function (it) { return it.src; })
@@ -2168,6 +2287,14 @@
     return lines.filter(Boolean);
   }
 
+  // How long before a deadline the night-before alarm goes off, as an iCalendar duration.
+  // A relative alarm works in more calendar apps than one set to a fixed date and time.
+  function nightBefore(due) {
+    var t = state.reminders.time;
+    var at = new Date(due.getFullYear(), due.getMonth(), due.getDate() - 1, +t.slice(0, 2), +t.slice(3, 5));
+    return '-PT' + Math.round((due - at) / 60000) + 'M';
+  }
+
   function buildIcs(items, classes) {
     var stamp = icsUtc(new Date());
     var lines = [
@@ -2198,7 +2325,7 @@
         'BEGIN:VALARM',
         'ACTION:DISPLAY',
         'DESCRIPTION:' + icsEscape('Due tomorrow: ' + summary),
-        'TRIGGER:-P1D',
+        'TRIGGER:' + nightBefore(due),
         'END:VALARM',
         'BEGIN:VALARM',
         'ACTION:DISPLAY',
@@ -2396,6 +2523,8 @@
       return;
     }
     if (action === 'export-ics') { exportIcs(); return; }
+    if (action === 'remind-on') { turnOnReminders(); return; }
+    if (action === 'remind-off') { state.reminders.on = false; save(); renderHome(); toast('Reminders off.'); return; }
     if (action === 'toggle-add') { adding = !adding; renderHome(); if (adding) $('#qa-title').focus(); return; }
     if (action === 'show-later') { showLater = true; renderHome(); return; }
     if (action === 'show-done') { showCompleted = true; renderHome(); return; }
@@ -2443,6 +2572,15 @@
   app.addEventListener('change', function (e) {
     var t = e.target;
     if (t.dataset.course) { mapCourse(t.dataset.link, t.dataset.course, t.value); return; }
+    if (t.id === 'remind-time') {
+      if (!TIME_RE.test(t.value)) return;
+      state.reminders.time = t.value;
+      try { localStorage.removeItem(REMINDED_KEY); } catch (err) { /* ignore */ }
+      save();
+      renderHome();
+      toast('Reminder time: ' + fmtTime(t.value) + ' the night before.');
+      return;
+    }
     if (t.dataset.score) {
       var it = findItem(t.dataset.score);
       if (!it) return;
@@ -2498,7 +2636,9 @@
   // Refresh "due in…" labels every minute while the page is open.
   setInterval(function () {
     if (!$('#tool').hidden && !document.activeElement.matches('input, select, textarea')) renderPanel(currentTab);
+    checkReminders();
   }, 60000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) checkReminders(); });
 
   // Keep pages open in other tabs in step: when one page saves, the others reload the data.
   window.addEventListener('storage', function (e) {
@@ -2508,8 +2648,10 @@
   });
 
   // Exposed for testing in the browser console; not used by the page.
-  window.StayAhead = { buildIcs: buildIcs, icsEscape: icsEscape, icsFold: icsFold, gradeStats: gradeStats, applyEvents: applyEvents };
+  window.StayAhead = { checkReminders: checkReminders, dueTomorrow: dueTomorrow, buildIcs: buildIcs, icsEscape: icsEscape, icsFold: icsFold, gradeStats: gradeStats, applyEvents: applyEvents };
 
   showView();
   refreshLinks(false);
+  if (remindersOn()) registerWorker();
+  checkReminders();
 })();
